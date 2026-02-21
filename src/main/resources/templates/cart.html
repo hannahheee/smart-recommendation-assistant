@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - 购物车</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link active">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4>Alex Johnson</h4>
+            <p>超级会员</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div class="search-bar">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="headerSearchInput" placeholder="搜索购物车内的商品...">
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/orders} + '\';'">
+                <i class="fa-regular fa-bell"></i>
+                <span class="badge">3</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active">
+        <div class="welcome-section">
+            <h1>购物车 <span style="font-size: 1rem; color: var(--text-secondary); font-weight: normal;">(3)</span></h1>
+        </div>
+        <div style="display: flex; gap: 2rem; height: 100%;">
+            <div style="flex: 1; overflow-y: auto; padding-right: 1rem;">
+                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; margin-bottom: 1rem; align-items: center;">
+                    <input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                    <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200" style="width: 100px; height: 100px; object-fit: cover; border-radius: 0.5rem;">
+                    <div style="flex: 1;">
+                        <h4 style="margin-bottom: 0.5rem;">Sony WH-1000XM5</h4>
+                        <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">银色</span>
+                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">官方标配</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="color: #EF4444; font-weight: 700; font-size: 1.1rem;">¥2,399</span>
+                            <div style="display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: 0.5rem;">
+                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">-</button>
+                                <span style="font-size: 0.9rem; width: 30px; text-align: center;">1</span>
+                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">+</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; margin-bottom: 1rem; align-items: center;">
+                    <input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                    <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=200" style="width: 100px; height: 100px; object-fit: cover; border-radius: 0.5rem;">
+                    <div style="flex: 1;">
+                        <h4 style="margin-bottom: 0.5rem;">Apple Watch Series 8</h4>
+                        <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">星光色</span>
+                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">41mm</span>
+                        </div>
+                        <div style="display: flex; justify-content: space-between; align-items: center;">
+                            <span style="color: #EF4444; font-weight: 700; font-size: 1.1rem;">¥2,799</span>
+                            <div style="display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: 0.5rem;">
+                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">-</button>
+                                <span style="font-size: 0.9rem; width: 30px; text-align: center;">1</span>
+                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">+</button>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            <div style="width: 300px; background: white; padding: 1.5rem; border-radius: 1rem; height: fit-content;">
+                <h3 style="margin-bottom: 1.5rem;">结算摘要</h3>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
+                    <span>商品总额</span>
+                    <span>¥5,198.00</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
+                    <span>优惠减免</span>
+                    <span style="color: #EF4444;">-¥200.00</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
+                    <span>运费</span>
+                    <span>¥0.00</span>
+                </div>
+                <div style="border-top: 1px solid var(--border-color); margin: 1rem 0;"></div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 1.5rem; font-weight: 700; font-size: 1.1rem;">
+                    <span>合计</span>
+                    <span>¥4,998.00</span>
+                </div>
+                <button style="width: 100%; background: var(--primary-color); color: white; border: none; padding: 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer;" onclick="window.location.href='/pay'">立即结算</button>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        const headerSearchInput = document.getElementById("headerSearchInput");
+        if (headerSearchInput) {
+            headerSearchInput.addEventListener("keypress", event => {
+                if (event.key === "Enter") {
+                    alert("这里可以接入购物车内搜索过滤功能。");
+                }
+            });
+        }
+    });
+</script>
+</body>
+</html>

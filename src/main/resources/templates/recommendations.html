@@ -1,0 +1,396 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - 商品推荐结果</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <style>
+        .filter-section {
+            background: white;
+            padding: 1.5rem;
+            border-radius: 1rem;
+            margin-bottom: 1.5rem;
+            box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+        }
+        .filter-row {
+            display: flex;
+            align-items: center;
+            gap: 1.5rem;
+            padding-bottom: 1rem;
+            border-bottom: 1px solid #f3f4f6;
+            margin-bottom: 1rem;
+        }
+        .filter-row:last-child {
+            padding-bottom: 0;
+            border-bottom: none;
+            margin-bottom: 0;
+        }
+        .filter-label {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            width: 60px;
+            flex-shrink: 0;
+        }
+        .filter-options {
+            display: flex;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        .filter-chip {
+            padding: 4px 12px;
+            border-radius: 4px;
+            font-size: 0.9rem;
+            cursor: pointer;
+            color: var(--text-primary);
+        }
+        .filter-chip.active {
+            color: var(--primary-color);
+            font-weight: 600;
+            background: #EEF2FF;
+        }
+        .sort-bar {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 1.5rem;
+            background: white;
+            padding: 0.75rem 1.5rem;
+            border-radius: 0.5rem;
+            border: 1px solid var(--border-color);
+        }
+        .sort-options {
+            display: flex;
+            gap: 2rem;
+        }
+        .sort-btn {
+            background: none;
+            border: none;
+            cursor: pointer;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+        .sort-btn.active {
+            color: var(--primary-color);
+            font-weight: 600;
+        }
+        .product-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+        .product-card-result {
+            background: white;
+            border-radius: 1rem;
+            overflow: hidden;
+            border: 1px solid var(--border-color);
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .product-card-result:hover {
+            transform: translateY(-4px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+        .product-img-result {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            background: #f9fafb;
+        }
+        .product-info-result {
+            padding: 1rem;
+        }
+        .product-price-main {
+            color: #EF4444;
+            font-size: 1.25rem;
+            font-weight: 700;
+            margin-bottom: 0.25rem;
+        }
+        .product-meta-line {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+            margin-top: 0.25rem;
+        }
+    </style>
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link active">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4>Alex Johnson</h4>
+            <p>超级会员</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div class="search-bar" style="width: 500px;">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="headerSearchInput" placeholder="例如：性价比高的降噪耳机，适合通勤使用">
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/orders} + '\';'">
+                <i class="fa-regular fa-bell"></i>
+                <span class="badge">3</span>
+            </button>
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
+                <i class="fa-solid fa-cart-shopping"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active">
+        <div style="margin-bottom: 1.5rem;">
+            <div class="ai-summary-box" style="display: flex; gap: 1rem; background: white; padding: 1.25rem 1.5rem; border-radius: 1rem; margin-bottom: 1rem; box-shadow: 0 1px 3px rgba(0,0,0,0.05);">
+                <div class="ai-icon" style="width: 40px; height: 40px; border-radius: 999px; background: #EEF2FF; display: flex; align-items: center; justify-content: center; color: var(--primary-color);">
+                    <i class="fa-solid fa-robot"></i>
+                </div>
+                <div>
+                    <h3 style="font-size: 1rem; color: var(--primary-color); margin-bottom: 0.5rem;">AI 购物助手分析</h3>
+                    <p style="font-size: 0.9rem; color: #4B5563; line-height: 1.5;">
+                        已为您找到 <strong>1,248</strong> 款“降噪耳机”相关商品。根据您的偏好，我重点筛选了
+                        <strong>主动降噪(ANC)</strong> 性能优异且佩戴舒适的款式，并优先展示近期价格稳定、退货率低的商品。
+                    </p>
+                </div>
+            </div>
+        </div>
+
+        <div class="filter-section">
+            <div class="filter-row">
+                <div class="filter-label">品牌</div>
+                <div class="filter-options">
+                    <span class="filter-chip active">不限</span>
+                    <span class="filter-chip">Sony</span>
+                    <span class="filter-chip">Apple</span>
+                    <span class="filter-chip">Bose</span>
+                    <span class="filter-chip">Beats</span>
+                    <span class="filter-chip">小米</span>
+                </div>
+            </div>
+            <div class="filter-row">
+                <div class="filter-label">价格</div>
+                <div class="filter-options">
+                    <span class="filter-chip active">不限</span>
+                    <span class="filter-chip">¥0-499</span>
+                    <span class="filter-chip">¥500-999</span>
+                    <span class="filter-chip">¥1000-1999</span>
+                    <span class="filter-chip">¥2000 以上</span>
+                </div>
+            </div>
+            <div class="filter-row">
+                <div class="filter-label">特色</div>
+                <div class="filter-options">
+                    <span class="filter-chip active">智能推荐</span>
+                    <span class="filter-chip">通勤必备</span>
+                    <span class="filter-chip">游戏优选</span>
+                    <span class="filter-chip">运动防水</span>
+                    <span class="filter-chip">长续航</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="sort-bar">
+            <div style="font-size: 0.9rem; color: var(--text-secondary);">
+                为你筛选出 <span style="color: var(--primary-color); font-weight: 600;" id="resultCount">0</span> 件更适合的商品
+            </div>
+            <div class="sort-options">
+                <button class="sort-btn active" data-sort="smart">
+                    <i class="fa-solid fa-wand-magic-sparkles"></i> 智能排序
+                </button>
+                <button class="sort-btn" data-sort="sales">
+                    销量优先
+                </button>
+                <button class="sort-btn" data-sort="priceAsc">
+                    价格从低到高
+                </button>
+                <button class="sort-btn" data-sort="priceDesc">
+                    价格从高到低
+                </button>
+            </div>
+        </div>
+
+        <div class="product-grid" id="resultGrid"></div>
+    </div>
+</div>
+
+<script>
+    const resultProducts = [
+        {
+            id: 1,
+            name: "Sony WH-1000XM5 头戴式降噪耳机",
+            price: 2399,
+            priceText: "¥2,399",
+            oldPriceText: "¥2,599",
+            salesText: "月销 1.2万+",
+            rating: "4.9",
+            image: "https://images.unsplash.com/photo-1519677100203-a0e668c92439?auto=format&fit=crop&w=800&q=80",
+            tag: "旗舰降噪",
+            delivery: "京东快递 免运费"
+        },
+        {
+            id: 2,
+            name: "Apple AirPods Pro 2 主动降噪无线耳机",
+            price: 1899,
+            priceText: "¥1,899",
+            oldPriceText: "¥1,999",
+            salesText: "月销 2.3万+",
+            rating: "4.8",
+            image: "https://images.unsplash.com/photo-1588421357574-87938a86fa28?auto=format&fit=crop&w=800&q=80",
+            tag: "苹果生态",
+            delivery: "天猫旗舰店 免邮"
+        },
+        {
+            id: 3,
+            name: "Bose QuietComfort 45 无线蓝牙降噪耳机",
+            price: 1799,
+            priceText: "¥1,799",
+            oldPriceText: "¥1,999",
+            salesText: "月销 8,000+",
+            rating: "4.7",
+            image: "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=800&q=80",
+            tag: "舒适佩戴",
+            delivery: "顺丰包邮"
+        },
+        {
+            id: 4,
+            name: "Beats Studio Buds+ 真无线降噪耳机",
+            price: 1099,
+            priceText: "¥1,099",
+            oldPriceText: "¥1,299",
+            salesText: "月销 1.5万+",
+            rating: "4.6",
+            image: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80",
+            tag: "潮流设计",
+            delivery: "次日达"
+        }
+    ];
+
+    function renderResults(list) {
+        const grid = document.getElementById("resultGrid");
+        const count = document.getElementById("resultCount");
+        if (!grid || !count) {
+            return;
+        }
+        grid.innerHTML = "";
+        count.textContent = String(list.length);
+        list.forEach(p => {
+            const card = document.createElement("div");
+            card.className = "product-card-result";
+            card.innerHTML = `
+                <img src="${p.image}" alt="${p.name}" class="product-img-result">
+                <div class="product-info-result">
+                    <div class="product-price-main">${p.priceText}<small>${p.oldPriceText}</small></div>
+                    <div class="product-title" style="margin-bottom: 0.35rem;">${p.name}</div>
+                    <div class="ai-reason" style="margin-bottom: 0.5rem;">${p.tag} · ${p.delivery}</div>
+                    <div class="product-meta-line">
+                        <span>${p.salesText}</span>
+                        <span>评分 ${p.rating}</span>
+                    </div>
+                    <button style="margin-top: 0.75rem; width: 100%; border-radius: 999px; border: none; padding: 0.5rem 0.75rem; background: var(--primary-color); color: white; font-size: 0.85rem; cursor: pointer;">
+                        加入购物车
+                    </button>
+                </div>
+            `;
+            card.addEventListener("click", () => {
+                window.location.href = "/cart";
+            });
+            grid.appendChild(card);
+        });
+    }
+
+    function bindSort() {
+        const buttons = document.querySelectorAll(".sort-btn");
+        buttons.forEach(btn => {
+            btn.addEventListener("click", () => {
+                buttons.forEach(b => b.classList.remove("active"));
+                btn.classList.add("active");
+                const type = btn.getAttribute("data-sort");
+                let list = [...resultProducts];
+                if (type === "priceAsc") {
+                    list.sort((a, b) => a.price - b.price);
+                } else if (type === "priceDesc") {
+                    list.sort((a, b) => b.price - a.price);
+                } else if (type === "sales") {
+                    list.sort((a, b) => {
+                        const sa = parseInt(a.salesText.replace(/\D/g, ""), 10);
+                        const sb = parseInt(b.salesText.replace(/\D/g, ""), 10);
+                        return sb - sa;
+                    });
+                }
+                renderResults(list);
+            });
+        });
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        renderResults(resultProducts);
+        bindSort();
+        const headerSearchInput = document.getElementById("headerSearchInput");
+        if (headerSearchInput) {
+            headerSearchInput.addEventListener("keypress", event => {
+                if (event.key === "Enter") {
+                    alert("这里可以接入后端搜索接口，根据关键词重新拉取推荐结果。");
+                }
+            });
+        }
+    });
+</script>
+</body>
+</html>

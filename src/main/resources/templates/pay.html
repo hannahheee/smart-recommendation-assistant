@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - 支付结算</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4>Alex Johnson</h4>
+            <p>超级会员</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div class="search-bar">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" placeholder="确认收货信息和优惠券使用情况..." disabled>
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/orders} + '\';'">
+                <i class="fa-regular fa-bell"></i>
+                <span class="badge">3</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active" style="display: flex; align-items: center; justify-content: center;">
+        <div style="background: white; border-radius: 1.5rem; padding: 2rem 2.5rem; width: 520px; box-shadow: 0 10px 25px rgba(15,23,42,0.1);">
+            <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 1.5rem;">
+                <div style="width: 40px; height: 40px; border-radius: 50%; background: #EEF2FF; display: flex; align-items: center; justify-content: center; color: var(--primary-color);">
+                    <i class="fa-solid fa-shield-check"></i>
+                </div>
+                <div>
+                    <h2 style="font-size: 1.3rem; margin-bottom: 0.25rem;">订单支付确认</h2>
+                    <p style="font-size: 0.85rem; color: var(--text-secondary);">请确认订单信息后完成支付，平台已开启安全加密通道。</p>
+                </div>
+            </div>
+
+            <div style="padding: 1rem; border-radius: 1rem; background: #F9FAFB; margin-bottom: 1.25rem; display: flex; gap: 1rem;">
+                <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200" style="width: 80px; height: 80px; border-radius: 0.75rem; object-fit: cover;">
+                <div style="flex: 1;">
+                    <div style="font-size: 0.95rem; font-weight: 600; margin-bottom: 0.25rem;">Sony WH-1000XM5 头戴式降噪耳机</div>
+                    <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.35rem;">颜色：银色 / 套餐：官方标配</div>
+                    <div style="font-size: 0.8rem; color: var(--text-secondary);">预计送达：11 月 13 日（周一）</div>
+                </div>
+            </div>
+
+            <div style="margin-bottom: 1.25rem;">
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);">
+                    <span>商品总额</span>
+                    <span>¥2,399.00</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);">
+                    <span>运费</span>
+                    <span>¥0.00</span>
+                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);">
+                    <span>优惠券抵扣</span>
+                    <span style="color: #EF4444;">-¥100.00</span>
+                </div>
+                <div style="border-top: 1px dashed var(--border-color); margin: 0.75rem 0;"></div>
+                <div style="display: flex; justify-content: space-between; align-items: baseline;">
+                    <span style="font-size: 0.9rem; color: var(--text-secondary);">实付金额</span>
+                    <span style="font-size: 1.6rem; font-weight: 700; color: #EF4444;">¥2,299.00</span>
+                </div>
+            </div>
+
+            <div style="margin-bottom: 1.5rem;">
+                <div style="font-size: 0.9rem; margin-bottom: 0.5rem;">支付方式</div>
+                <div style="display: flex; gap: 0.75rem;">
+                    <button style="flex: 1; border-radius: 0.75rem; border: 1px solid var(--primary-color); padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: #EEF2FF; cursor: pointer;">
+                        <i class="fa-brands fa-alipay" style="color:#1677FF;"></i>
+                        <span>支付宝</span>
+                    </button>
+                    <button style="flex: 1; border-radius: 0.75rem; border: 1px solid #22C55E; padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: #ECFDF3; cursor: pointer;">
+                        <i class="fa-brands fa-weixin" style="color:#22C55E;"></i>
+                        <span>微信支付</span>
+                    </button>
+                </div>
+            </div>
+
+            <button style="width: 100%; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); color: white; border: none; padding: 0.9rem; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 0.95rem; margin-bottom: 0.75rem;" onclick="handlePay()">
+                立即支付
+            </button>
+            <div style="text-align: center; font-size: 0.8rem; color: var(--text-secondary);">
+                支付遇到问题？可联系在线客服或拨打 400-xxx-xxxx
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    function handlePay() {
+        alert("当前为原型演示，未接入真实支付通道。");
+        window.location.href = "/orders";
+    }
+</script>
+</body>
+</html>

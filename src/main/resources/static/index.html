@@ -1,0 +1,1748 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - 智能商品推荐助手</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <style>
+        :root {
+            --primary-color: #4F46E5;
+            --primary-light: #818CF8;
+            --secondary-color: #EC4899;
+            --bg-color: #F3F4F6;
+            --sidebar-bg: #FFFFFF;
+            --text-primary: #111827;
+            --text-secondary: #6B7280;
+            --card-bg: #FFFFFF;
+            --success: #10B981;
+            --border-color: #E5E7EB;
+        }
+
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: 'PingFang SC', 'Microsoft YaHei', sans-serif;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-primary);
+            height: 100vh;
+            display: flex;
+            overflow: hidden;
+        }
+
+        .sidebar {
+            width: 260px;
+            background-color: var(--sidebar-bg);
+            border-right: 1px solid var(--border-color);
+            display: flex;
+            flex-direction: column;
+            padding: 1.5rem;
+            transition: all 0.3s ease;
+        }
+
+        .logo {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: var(--primary-color);
+            margin-bottom: 2.5rem;
+        }
+
+        .logo i {
+            font-size: 1.5rem;
+        }
+
+        .nav-menu {
+            list-style: none;
+            flex: 1;
+        }
+
+        .nav-item {
+            margin-bottom: 0.5rem;
+        }
+
+        .nav-link {
+            display: flex;
+            align-items: center;
+            gap: 1rem;
+            padding: 0.875rem 1rem;
+            border-radius: 0.75rem;
+            color: var(--text-secondary);
+            text-decoration: none;
+            transition: all 0.2s;
+            font-weight: 500;
+        }
+
+        .nav-link:hover, .nav-link.active {
+            background-color: #EEF2FF;
+            color: var(--primary-color);
+        }
+
+        .nav-link i {
+            width: 20px;
+            text-align: center;
+        }
+
+        .user-profile {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding-top: 1rem;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            object-fit: cover;
+        }
+
+        .user-info h4 {
+            font-size: 0.9rem;
+            margin-bottom: 0.1rem;
+        }
+
+        .user-info p {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+        }
+
+        .main-content {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+            position: relative;
+        }
+
+        .header {
+            height: 70px;
+            background-color: rgba(255,255,255,0.8);
+            backdrop-filter: blur(10px);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0 2rem;
+            border-bottom: 1px solid var(--border-color);
+            z-index: 10;
+        }
+
+        .search-bar {
+            position: relative;
+            width: 400px;
+        }
+
+        .search-bar input {
+            width: 100%;
+            padding: 0.6rem 1rem 0.6rem 2.5rem;
+            border: 1px solid var(--border-color);
+            border-radius: 2rem;
+            background-color: #F9FAFB;
+            outline: none;
+            transition: all 0.2s;
+        }
+
+        .search-bar input:focus {
+            border-color: var(--primary-color);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.1);
+        }
+
+        .search-bar i {
+            position: absolute;
+            left: 1rem;
+            top: 50%;
+            transform: translateY(-50%);
+            color: var(--text-secondary);
+        }
+
+        .header-actions {
+            display: flex;
+            gap: 1.5rem;
+        }
+
+        .icon-btn {
+            position: relative;
+            background: none;
+            border: none;
+            font-size: 1.2rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: color 0.2s;
+        }
+
+        .icon-btn:hover {
+            color: var(--primary-color);
+        }
+
+        .badge {
+            position: absolute;
+            top: -5px;
+            right: -5px;
+            background-color: var(--secondary-color);
+            color: white;
+            font-size: 0.6rem;
+            width: 16px;
+            height: 16px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .content-area {
+            flex: 1;
+            overflow-y: auto;
+            padding: 2rem;
+            display: none;
+        }
+
+        .content-area.active {
+            display: block;
+            animation: fadeIn 0.3s ease;
+        }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+
+        .welcome-section {
+            margin-bottom: 2rem;
+        }
+
+        .welcome-section h1 {
+            font-size: 1.8rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .welcome-section p {
+            color: var(--text-secondary);
+        }
+
+        .section-title {
+            font-size: 1.25rem;
+            font-weight: 600;
+            margin-bottom: 1.5rem;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .section-title a {
+            font-size: 0.9rem;
+            color: var(--primary-color);
+            text-decoration: none;
+        }
+
+        .rec-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 3rem;
+        }
+
+        .product-card {
+            background: var(--card-bg);
+            border-radius: 1rem;
+            overflow: hidden;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+            transition: transform 0.2s, box-shadow 0.2s;
+            position: relative;
+            cursor: pointer;
+        }
+
+        .product-card:hover {
+            transform: translateY(-5px);
+            box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1);
+        }
+
+        .ai-badge {
+            position: absolute;
+            top: 10px;
+            left: 10px;
+            background: linear-gradient(135deg, #6366F1 0%, #EC4899 100%);
+            color: white;
+            padding: 4px 10px;
+            border-radius: 20px;
+            font-size: 0.75rem;
+            font-weight: 600;
+            z-index: 2;
+            display: flex;
+            align-items: center;
+            gap: 4px;
+        }
+
+        .product-img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+        }
+
+        .product-info {
+            padding: 1rem;
+        }
+
+        .product-title {
+            font-weight: 600;
+            margin-bottom: 0.5rem;
+            display: -webkit-box;
+            -webkit-line-clamp: 2;
+            -webkit-box-orient: vertical;
+            overflow: hidden;
+        }
+
+        .ai-reason {
+            background-color: #EEF2FF;
+            color: var(--primary-color);
+            font-size: 0.75rem;
+            padding: 0.5rem;
+            border-radius: 0.5rem;
+            margin-bottom: 0.75rem;
+            line-height: 1.4;
+        }
+
+        .product-meta {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .price {
+            font-size: 1.2rem;
+            font-weight: 700;
+            color: #EF4444;
+        }
+
+        .sales {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .chat-container {
+            height: 100%;
+            display: flex;
+            flex-direction: column;
+            background: white;
+            border-radius: 1rem;
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.05);
+            overflow: hidden;
+        }
+
+        .chat-header {
+            padding: 1rem 1.5rem;
+            border-bottom: 1px solid var(--border-color);
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+        }
+
+        .chat-messages {
+            flex: 1;
+            padding: 1.5rem;
+            overflow-y: auto;
+            display: flex;
+            flex-direction: column;
+            gap: 1.5rem;
+            background-color: #F9FAFB;
+        }
+
+        .message {
+            display: flex;
+            gap: 1rem;
+            max-width: 80%;
+        }
+
+        .message.user {
+            align-self: flex-end;
+            flex-direction: row-reverse;
+        }
+
+        .message-avatar {
+            width: 40px;
+            height: 40px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            flex-shrink: 0;
+        }
+
+        .message.ai .message-avatar {
+            background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%);
+            color: white;
+        }
+
+        .message.user .message-avatar {
+            background-color: #E5E7EB;
+        }
+
+        .message-content {
+            padding: 1rem;
+            border-radius: 1rem;
+            font-size: 0.95rem;
+            line-height: 1.6;
+            position: relative;
+        }
+
+        .message.ai .message-content {
+            background-color: white;
+            border-top-left-radius: 0;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.05);
+        }
+
+        .message.user .message-content {
+            background-color: var(--primary-color);
+            color: white;
+            border-top-right-radius: 0;
+        }
+
+        .chat-input-area {
+            padding: 1rem 1.5rem;
+            background-color: white;
+            border-top: 1px solid var(--border-color);
+        }
+
+        .input-wrapper {
+            position: relative;
+            display: flex;
+            align-items: flex-end;
+            gap: 1rem;
+            background-color: #F3F4F6;
+            padding: 0.75rem 1rem;
+            border-radius: 1.5rem;
+        }
+
+        .chat-input {
+            flex: 1;
+            border: none;
+            background: transparent;
+            resize: none;
+            max-height: 100px;
+            outline: none;
+            font-size: 0.95rem;
+            line-height: 1.5;
+        }
+
+        .send-btn {
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            width: 36px;
+            height: 36px;
+            border-radius: 50%;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: background-color 0.2s;
+        }
+
+        .send-btn:hover {
+            background-color: #4338CA;
+        }
+
+        .rec-card-in-chat {
+            display: flex;
+            gap: 1rem;
+            margin-top: 1rem;
+            overflow-x: auto;
+            padding-bottom: 0.5rem;
+        }
+
+        .mini-card {
+            min-width: 200px;
+            background: #F9FAFB;
+            border: 1px solid var(--border-color);
+            border-radius: 0.75rem;
+            padding: 0.75rem;
+            cursor: pointer;
+        }
+
+        .mini-card img {
+            width: 100%;
+            height: 120px;
+            object-fit: cover;
+            border-radius: 0.5rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .mini-card h5 {
+            font-size: 0.85rem;
+            margin-bottom: 0.25rem;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .mini-card .price {
+            font-size: 1rem;
+            color: #EF4444;
+            font-weight: 700;
+        }
+
+        .btn-add-cart {
+            margin-top: 8px;
+            width: 100%;
+            background-color: var(--primary-color);
+            color: white;
+            border: none;
+            padding: 6px;
+            border-radius: 6px;
+            cursor: pointer;
+            font-size: 0.8rem;
+            transition: all 0.2s;
+        }
+
+        .btn-add-cart:hover {
+            background-color: #4338CA;
+        }
+
+        .suggestion-chips {
+            display: flex;
+            gap: 0.5rem;
+            margin-top: 0.75rem;
+            overflow-x: auto;
+            align-items: center;
+        }
+
+        .suggestion-chips button {
+            border: 1px solid var(--border-color);
+            background: white;
+            border-radius: 1rem;
+            padding: 4px 12px;
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+            white-space: nowrap;
+        }
+
+        .suggestion-chips button:hover {
+            border-color: var(--primary-color);
+            color: var(--primary-color);
+            background-color: #EEF2FF;
+        }
+
+        .modal {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(0,0,0,0.5);
+            z-index: 100;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .modal.active {
+            display: flex;
+            animation: fadeIn 0.2s ease;
+        }
+
+        .modal-content {
+            background-color: white;
+            width: 800px;
+            max-width: 90%;
+            border-radius: 1rem;
+            overflow: hidden;
+            display: flex;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .modal-img {
+            width: 40%;
+            object-fit: cover;
+        }
+
+        .modal-details {
+            padding: 2rem;
+            flex: 1;
+        }
+
+        .modal-close {
+            position: absolute;
+            top: 1rem;
+            right: 1rem;
+            background: none;
+            border: none;
+            font-size: 1.5rem;
+            cursor: pointer;
+            color: white;
+        }
+
+        .typing-indicator {
+            display: flex;
+            gap: 4px;
+            padding: 4px 8px;
+            background: #E5E7EB;
+            border-radius: 12px;
+            width: fit-content;
+        }
+
+        .typing-dot {
+            width: 6px;
+            height: 6px;
+            background: #6B7280;
+            border-radius: 50%;
+            animation: bounce 1.4s infinite ease-in-out;
+        }
+
+        .typing-dot:nth-child(1) { animation-delay: -0.32s; }
+        .typing-dot:nth-child(2) { animation-delay: -0.16s; }
+
+        @keyframes bounce {
+            0%, 80%, 100% { transform: scale(0); }
+            40% { transform: scale(1); }
+        }
+
+        .guess-section {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 1.5rem;
+            margin-bottom: 2rem;
+        }
+
+        .order-list {
+            margin-top: 1.5rem;
+            border-top: 1px solid var(--border-color);
+            padding-top: 1rem;
+        }
+
+        .order-item {
+            padding: 1rem 0;
+            border-bottom: 1px solid #F3F4F6;
+        }
+
+        .order-item:last-child {
+            border-bottom: none;
+        }
+
+        .order-header {
+            display: flex;
+            justify-content: space-between;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.75rem;
+        }
+
+        .order-status {
+            color: var(--primary-color);
+            font-weight: 500;
+        }
+
+        .order-content {
+            display: flex;
+            gap: 1rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .order-img {
+            width: 70px;
+            height: 70px;
+            border-radius: 0.5rem;
+            object-fit: cover;
+            background: #F3F4F6;
+        }
+
+        .order-info {
+            flex: 1;
+        }
+
+        .order-title {
+            font-weight: 600;
+            margin-bottom: 0.25rem;
+            font-size: 0.95rem;
+        }
+
+        .order-meta {
+            font-size: 0.8rem;
+            color: var(--text-secondary);
+        }
+
+        .order-footer {
+            display: flex;
+            justify-content: flex-end;
+            gap: 0.75rem;
+        }
+
+        .btn-sm {
+            padding: 0.4rem 1rem;
+            border-radius: 1rem;
+            font-size: 0.8rem;
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .btn-outline {
+            border: 1px solid var(--border-color);
+            background: white;
+            color: var(--text-primary);
+        }
+
+        .btn-primary-sm {
+            border: 1px solid var(--primary-color);
+            background: white;
+            color: var(--primary-color);
+        }
+
+        .btn-primary-sm:hover {
+            background: var(--primary-color);
+            color: white;
+        }
+
+        @media (max-width: 1200px) {
+            .rec-grid, .guess-section {
+                grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+            }
+        }
+
+        @media (max-width: 992px) {
+            .sidebar {
+                width: 80px;
+                padding: 1rem;
+            }
+            .sidebar .logo span,
+            .sidebar .nav-link span,
+            .sidebar .user-info,
+            .sidebar .user-profile i {
+                display: none;
+            }
+            .sidebar .logo,
+            .sidebar .nav-link {
+                justify-content: center;
+            }
+            .sidebar .nav-link {
+                padding: 0.875rem 0;
+            }
+            .user-profile {
+                justify-content: center;
+                padding-top: 1rem;
+            }
+            .search-bar {
+                width: 300px;
+            }
+            #profile-view > div {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        @media (max-width: 768px) {
+            body {
+                flex-direction: column;
+                height: 100vh;
+            }
+            .sidebar {
+                width: 100%;
+                height: auto;
+                flex-direction: row;
+                align-items: center;
+                justify-content: space-between;
+                padding: 0.5rem 1rem;
+                border-right: none;
+                border-bottom: 1px solid var(--border-color);
+            }
+            .sidebar .logo {
+                margin-bottom: 0;
+            }
+            .nav-menu {
+                display: flex;
+                flex: 0;
+                gap: 1rem;
+                margin: 0;
+            }
+            .nav-item {
+                margin-bottom: 0;
+            }
+            .user-profile {
+                display: none;
+            }
+            .header {
+                padding: 0 1rem;
+            }
+            .search-bar {
+                display: none;
+            }
+            .content-area {
+                padding: 1rem;
+            }
+            .guess-section {
+                gap: 1rem;
+            }
+            .guess-card {
+                min-width: 240px;
+            }
+        }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <a href="smart_recommendation_assistant_prototype.html" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+            <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+                <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 2px;">
+                <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+                <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+            </div>
+        </a>
+        <ul class="nav-menu">
+            <li class="nav-item">
+                <a href="#" class="nav-link active" onclick="switchTab('dashboard', this)">
+                    <i class="fa-solid fa-border-all"></i>
+                    <span>AI 推荐</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="#" class="nav-link" onclick="switchTab('chat', this)">
+                    <i class="fa-solid fa-comments"></i>
+                    <span>AI 导购对话</span>
+                </a>
+            </li>
+            <li class="nav-item">
+                <a href="#" class="nav-link" onclick="switchTab('profile', this)">
+                    <i class="fa-solid fa-user"></i>
+                    <span>我的页面</span>
+                </a>
+            </li>
+        </ul>
+        <div class="user-profile" onclick="switchTab('profile', this)" style="cursor: pointer;">
+            <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+            <div class="user-info">
+                <h4>Alex Johnson</h4>
+                <p>超级会员</p>
+            </div>
+            <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+        </div>
+    </div>
+
+    <div class="main-content">
+        <header class="header">
+            <div class="search-bar">
+                <i class="fa-solid fa-magnifying-glass"></i>
+                <input type="text" id="headerSearchInput" placeholder="搜索商品、品牌或粘贴需求...">
+            </div>
+            <div class="header-actions">
+                <button class="icon-btn" onclick="switchTab('messages', this)">
+                    <i class="fa-regular fa-bell"></i>
+                    <span class="badge">3</span>
+                </button>
+                <button class="icon-btn" onclick="switchTab('cart', this)">
+                    <i class="fa-solid fa-cart-shopping"></i>
+                </button>
+            </div>
+        </header>
+
+        <div id="dashboard-view" class="content-area active">
+            <div class="welcome-section">
+                <h1>下午好，Alex 👋</h1>
+                <p>根据您的近期浏览，AI 为您精选了以下高性价比商品</p>
+            </div>
+
+            <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                <span><i class="fa-solid fa-fire" style="color: #F59E0B; margin-right: 8px;"></i>AI 每日精选</span>
+                <a href="./smart_search_results.html" style="font-size: 0.875rem; color: var(--primary-color); text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 500; transition: all 0.2s;">
+                    查看更多 <i class="fa-solid fa-chevron-right" style="font-size: 0.75rem;"></i>
+                </a>
+            </div>
+
+            <div class="rec-grid" id="rec-grid"></div>
+
+            <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+                <span><i class="fa-solid fa-bolt" style="color: #8B5CF6; margin-right: 8px;"></i>猜你喜欢</span>
+                <a href="./smart_search_results.html" class="view-more-btn" style="font-size: 0.875rem; color: var(--primary-color); text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 500; transition: all 0.2s;">
+                    查看更多 <i class="fa-solid fa-chevron-right" style="font-size: 0.75rem;"></i>
+                </a>
+            </div>
+
+            <div class="guess-section">
+                <div class="product-card">
+                    <div class="ai-badge" style="background: linear-gradient(135deg, #10B981 0%, #3B82F6 100%);"><i class="fa-solid fa-thumbs-up"></i> 猜你喜欢</div>
+                    <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Headphones">
+                    <div class="product-info">
+                        <div class="product-title">Sony WH-1000XM5 头戴式降噪耳机</div>
+                        <div class="ai-reason">基于您最近搜索"降噪耳机"推荐</div>
+                        <div class="product-meta">
+                            <span class="price">¥2,399</span>
+                            <span class="sales">已售 1万+</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="product-card">
+                    <div class="ai-badge" style="background: linear-gradient(135deg, #F59E0B 0%, #EF4444 100%);"><i class="fa-solid fa-fire"></i> 季末热销</div>
+                    <img src="https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=400&q=80" class="product-img" alt="T-Shirt">
+                    <div class="product-info">
+                        <div class="product-title">Uniqlo AIRism 凉感圆领T恤</div>
+                        <div class="ai-reason">气温回升，为您推荐当季新品</div>
+                        <div class="product-meta">
+                            <span class="price">¥79</span>
+                            <span class="sales">已售 10万+</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="product-card">
+                    <div class="ai-badge" style="background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);"><i class="fa-solid fa-gift"></i> 送礼首选</div>
+                    <img src="https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Mouse">
+                    <div class="product-info">
+                        <div class="product-title">Logitech MX Master 3S 无线鼠标</div>
+                        <div class="ai-reason">适合送给男朋友的科技好物</div>
+                        <div class="product-meta">
+                            <span class="price">¥599</span>
+                            <span class="sales">已售 2万+</span>
+                        </div>
+                    </div>
+                </div>
+
+                <div class="product-card">
+                    <div class="ai-badge" style="background: linear-gradient(135deg, #F97316 0%, #F59E0B 100%);"><i class="fa-solid fa-star"></i> 好评如潮</div>
+                    <img src="https://images.unsplash.com/photo-1517668808822-9ebb02f2a0e6?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Coffee Machine">
+                    <div class="product-info">
+                        <div class="product-title">Nespresso Essenza Mini 胶囊咖啡机</div>
+                        <div class="ai-reason">小巧便捷，一键萃取香浓咖啡</div>
+                        <div class="product-meta">
+                            <span class="price">¥899</span>
+                            <span class="sales">已售 5万+</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="chat-view" class="content-area" style="padding: 1.5rem; height: calc(100vh - 70px);">
+            <div class="chat-container">
+                <div class="chat-header">
+                    <div style="display: flex; align-items: center; gap: 0.75rem;">
+                        <div style="width: 36px; height: 36px; background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white;">
+                            <i class="fa-solid fa-robot"></i>
+                        </div>
+                        <div>
+                            <h4 style="font-size: 1rem; margin-bottom: 2px;">智能导购助手</h4>
+                            <p style="font-size: 0.75rem; color: #10B981;"><i class="fa-solid fa-circle" style="font-size: 8px;"></i> 在线</p>
+                        </div>
+                    </div>
+                    <button style="background: none; border: none; color: var(--text-secondary); cursor: pointer;">
+                        <i class="fa-solid fa-ellipsis-vertical"></i>
+                    </button>
+                </div>
+
+                <div class="chat-messages" id="chat-messages">
+                    <div class="message ai">
+                        <div class="message-avatar"><i class="fa-solid fa-robot"></i></div>
+                        <div class="message-content">
+                            您好！我是您的专属 AI 导购。您可以直接告诉我您的需求，例如：<br>
+                            “我想买个送给程序员男朋友的礼物，预算500元”<br>
+                            “推荐几款适合小户型的扫地机器人”<br>
+                            我会为您精准推荐全网最适合的商品。
+                        </div>
+                    </div>
+                </div>
+
+                <div class="chat-input-area">
+                    <div class="input-wrapper" onclick="document.getElementById('chat-input').focus()">
+                        <button style="background: none; border: none; color: var(--text-secondary); cursor: pointer;" title="上传图片">
+                            <i class="fa-solid fa-image"></i>
+                        </button>
+                        <input type="text" class="chat-input" id="chat-input" placeholder="输入您的需求，让 AI 为您挑选..." onkeypress="handleKeyPress(event)">
+                        <button class="send-btn" onclick="sendMessage()">
+                            <i class="fa-solid fa-paper-plane"></i>
+                        </button>
+                    </div>
+                    <div class="suggestion-chips" id="suggestion-chips">
+                        <span style="font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap;">猜你想问：</span>
+                        <button onclick="fillInput('性价比高的降噪耳机')">性价比高的降噪耳机</button>
+                        <button onclick="fillInput('适合新手的机械键盘')">适合新手的机械键盘</button>
+                        <button onclick="fillInput('300元以内的护肤礼盒')">300元以内的护肤礼盒</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="favorites-view" class="content-area">
+            <div class="welcome-section">
+                <h1>我的收藏</h1>
+            </div>
+            <div class="rec-grid">
+                <div class="product-card">
+                    <div class="ai-badge"><i class="fa-solid fa-tag"></i> 降价提醒</div>
+                    <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Watch">
+                    <div class="product-info">
+                        <div class="product-title">Apple Watch Series 8 智能手表 GPS款</div>
+                        <div class="ai-reason">比您收藏时降价 ¥200</div>
+                        <div class="product-meta">
+                            <span class="price">¥2,799</span>
+                            <span class="sales">已售 5万+</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="messages-view" class="content-area">
+            <div class="welcome-section">
+                <h1>消息通知</h1>
+                <p>查看您的物流、优惠和系统通知</p>
+            </div>
+
+            <div class="message-list-container" style="background: white; border-radius: 1rem; overflow: hidden;">
+                <div class="message-item" style="display: flex; gap: 1rem; padding: 1.5rem; border-bottom: 1px solid #F3F4F6; cursor: pointer; transition: background 0.2s;">
+                    <div style="width: 50px; height: 50px; border-radius: 50%; background: #EEF2FF; display: flex; align-items: center; justify-content: center; color: var(--primary-color); font-size: 1.2rem;">
+                        <i class="fa-solid fa-truck-fast"></i>
+                    </div>
+                    <div style="flex: 1;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+                            <h4 style="font-size: 1rem; color: var(--text-primary);">交易物流</h4>
+                            <span style="font-size: 0.8rem; color: var(--text-secondary);">10:30</span>
+                        </div>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5;">您的订单 <span style="color: var(--text-primary); font-weight: 500;">Sony WH-1000XM5</span> 正在派送中，快递员张三（138xxxx）正在为您配送。</p>
+                    </div>
+                    <div style="width: 10px; height: 10px; background: #EF4444; border-radius: 50%;"></div>
+                </div>
+
+                <div class="message-item" style="display: flex; gap: 1rem; padding: 1.5rem; border-bottom: 1px solid #F3F4F6; cursor: pointer; transition: background 0.2s;">
+                    <div style="width: 50px; height: 50px; border-radius: 50%; background: #FFF7ED; display: flex; align-items: center; justify-content: center; color: #F97316; font-size: 1.2rem;">
+                        <i class="fa-solid fa-gift"></i>
+                    </div>
+                    <div style="flex: 1;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+                            <h4 style="font-size: 1rem; color: var(--text-primary);">优惠活动</h4>
+                            <span style="font-size: 0.8rem; color: var(--text-secondary);">昨天</span>
+                        </div>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5;">618 返场优惠！您收藏的 <span style="color: var(--text-primary); font-weight: 500;">Herman Miller 办公椅</span> 降价直降 ¥500，点击查看详情。</p>
+                    </div>
+                </div>
+
+                <div class="message-item" style="display: flex; gap: 1rem; padding: 1.5rem; cursor: pointer; transition: background 0.2s;">
+                    <div style="width: 50px; height: 50px; border-radius: 50%; background: #F3F4F6; display: flex; align-items: center; justify-content: center; color: var(--text-secondary); font-size: 1.2rem;">
+                        <i class="fa-solid fa-gear"></i>
+                    </div>
+                    <div style="flex: 1;">
+                        <div style="display: flex; justify-content: space-between; margin-bottom: 0.5rem;">
+                            <h4 style="font-size: 1rem; color: var(--text-primary);">系统通知</h4>
+                            <span style="font-size: 0.8rem; color: var(--text-secondary);">11月01日</span>
+                        </div>
+                        <p style="color: var(--text-secondary); font-size: 0.9rem; line-height: 1.5;">您的账户安全等级已升级。为了保障您的资金安全，建议开启双重验证。</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="history-view" class="content-area">
+            <div class="welcome-section">
+                <h1>浏览足迹</h1>
+                <p>您最近 7 天浏览过的商品</p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 1rem;">
+                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; align-items: center;">
+                    <div style="font-size: 0.9rem; color: var(--text-secondary); width: 80px;">今天 10:30</div>
+                    <img src="https://images.unsplash.com/photo-1595225476474-87563907a212?w=200" style="width: 60px; height: 60px; object-fit: cover; border-radius: 0.5rem;">
+                    <div style="flex: 1;">
+                        <div style="font-weight: 600;">Keychron K2 Pro 机械键盘</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">数码 / 键盘</div>
+                    </div>
+                    <button style="border: 1px solid var(--primary-color); color: var(--primary-color); background: none; padding: 4px 12px; border-radius: 20px; cursor: pointer;">找相似</button>
+                </div>
+                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; align-items: center;">
+                    <div style="font-size: 0.9rem; color: var(--text-secondary); width: 80px;">昨天 18:20</div>
+                    <img src="https://placehold.co/400x300/e2e8f0/475569?text=MacBook+Air+M2" style="width: 60px; height: 60px; object-fit: cover; border-radius: 0.5rem;">
+                    <div style="flex: 1;">
+                        <div style="font-weight: 600;">MacBook Air M2 13.6英寸</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">数码 / 笔记本</div>
+                    </div>
+                    <button style="border: 1px solid var(--primary-color); color: var(--primary-color); background: none; padding: 4px 12px; border-radius: 20px; cursor: pointer;">找相似</button>
+                </div>
+                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; align-items: center;">
+                    <div style="font-size: 0.9rem; color: var(--text-secondary); width: 80px;">11月05日</div>
+                    <img src="https://images.unsplash.com/photo-1506619216599-9d16d0903dfd?w=200" style="width: 60px; height: 60px; object-fit: cover; border-radius: 0.5rem;">
+                    <div style="flex: 1;">
+                        <div style="font-weight: 600;">Lululemon Align 瑜伽裤</div>
+                        <div style="font-size: 0.8rem; color: var(--text-secondary);">服饰 / 运动</div>
+                    </div>
+                    <button style="border: 1px solid var(--primary-color); color: var(--primary-color); background: none; padding: 4px 12px; border-radius: 20px; cursor: pointer;">找相似</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="cart-view" class="content-area">
+            <div class="welcome-section">
+                <h1>购物车 <span style="font-size: 1rem; color: var(--text-secondary); font-weight: normal;">(3)</span></h1>
+            </div>
+            <div style="display: flex; gap: 2rem; height: 100%;">
+                <div style="flex: 1; overflow-y: auto; padding-right: 1rem;">
+                    <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; margin-bottom: 1rem; align-items: center;">
+                        <input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                        <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200" style="width: 100px; height: 100px; object-fit: cover; border-radius: 0.5rem;">
+                        <div style="flex: 1;">
+                            <h4 style="margin-bottom: 0.5rem;">Sony WH-1000XM5</h4>
+                            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+                                <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">银色</span>
+                                <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">官方标配</span>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center;">
+                                <span style="color: #EF4444; font-weight: 700; font-size: 1.1rem;">¥2,399</span>
+                                <div style="display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: 0.5rem;">
+                                    <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">-</button>
+                                    <span style="font-size: 0.9rem; width: 30px; text-align: center;">1</span>
+                                    <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">+</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                    <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; margin-bottom: 1rem; align-items: center;">
+                        <input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--primary-color);">
+                        <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=200" style="width: 100px; height: 100px; object-fit: cover; border-radius: 0.5rem;">
+                        <div style="flex: 1;">
+                            <h4 style="margin-bottom: 0.5rem;">Apple Watch Series 8</h4>
+                            <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+                                <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">星光色</span>
+                                <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">41mm</span>
+                            </div>
+                            <div style="display: flex; justify-content: space-between; align-items: center;">
+                                <span style="color: #EF4444; font-weight: 700; font-size: 1.1rem;">¥2,799</span>
+                                <div style="display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: 0.5rem;">
+                                    <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">-</button>
+                                    <span style="font-size: 0.9rem; width: 30px; text-align: center;">1</span>
+                                    <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">+</button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+                <div style="width: 300px; background: white; padding: 1.5rem; border-radius: 1rem; height: fit-content;">
+                    <h3 style="margin-bottom: 1.5rem;">结算摘要</h3>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
+                        <span>商品总额</span>
+                        <span>¥5,198.00</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
+                        <span>优惠减免</span>
+                        <span style="color: #EF4444;">-¥200.00</span>
+                    </div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
+                        <span>运费</span>
+                        <span>¥0.00</span>
+                    </div>
+                    <div style="border-top: 1px solid var(--border-color); margin: 1rem 0;"></div>
+                    <div style="display: flex; justify-content: space-between; margin-bottom: 1.5rem; font-weight: 700; font-size: 1.1rem;">
+                        <span>合计</span>
+                        <span>¥4,998.00</span>
+                    </div>
+                    <button style="width: 100%; background: var(--primary-color); color: white; border: none; padding: 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer;">立即结算</button>
+                </div>
+            </div>
+        </div>
+
+        <div id="profile-view" class="content-area">
+            <div style="background: linear-gradient(135deg, var(--primary-color) 0%, #8B5CF6 100%); padding: 2.5rem; border-radius: 1.5rem; color: white; margin-bottom: 2rem; position: relative; overflow: hidden;">
+                <div style="position: absolute; top: -50px; right: -50px; width: 200px; height: 200px; background: rgba(255,255,255,0.1); border-radius: 50%;"></div>
+
+                <div style="display: flex; align-items: center; gap: 2rem; position: relative; z-index: 1;">
+                    <div style="position: relative;">
+                        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=200&q=80" style="width: 100px; height: 100px; border-radius: 50%; border: 4px solid rgba(255,255,255,0.3);">
+                        <div style="position: absolute; bottom: 0; right: 0; background: #F59E0B; color: white; width: 28px; height: 28px; border-radius: 50%; display: flex; align-items: center; justify-content: center; border: 2px solid white;">
+                            <i class="fa-solid fa-crown" style="font-size: 0.8rem;"></i>
+                        </div>
+                    </div>
+                    <div style="flex: 1;">
+                        <div style="display: flex; align-items: center; gap: 1rem; margin-bottom: 0.5rem;">
+                            <h2 style="font-size: 1.8rem; font-weight: 700;">Alex Johnson</h2>
+                            <span style="background: rgba(255,255,255,0.2); padding: 4px 12px; border-radius: 20px; font-size: 0.8rem; backdrop-filter: blur(4px);">SVIP 超级会员</span>
+                        </div>
+                        <p style="opacity: 0.9; margin-bottom: 1.5rem;">会员有效期至 2025-12-31</p>
+
+                        <div style="display: flex; gap: 3rem;">
+                            <div>
+                                <div style="font-size: 1.5rem; font-weight: 700;">2,450</div>
+                                <div style="font-size: 0.8rem; opacity: 0.8;">积分</div>
+                            </div>
+                            <div>
+                                <div style="font-size: 1.5rem; font-weight: 700;">12</div>
+                                <div style="font-size: 0.8rem; opacity: 0.8;">优惠券</div>
+                            </div>
+                        </div>
+                    </div>
+                    <button style="background: rgba(255,255,255,0.2); border: 1px solid rgba(255,255,255,0.4); color: white; padding: 0.75rem 1.5rem; border-radius: 2rem; cursor: pointer; backdrop-filter: blur(4px); transition: background 0.2s;">
+                        <i class="fa-solid fa-pen-to-square" style="margin-right: 8px;"></i> 编辑资料
+                    </button>
+                </div>
+            </div>
+
+            <div style="display: grid; grid-template-columns: 2fr 1fr; gap: 1.5rem;">
+                <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+                    <div style="background: white; padding: 1.5rem; border-radius: 1rem;">
+                        <h3 style="margin-bottom: 1.5rem; font-size: 1.1rem;">我的服务</h3>
+                        <div style="display: grid; grid-template-columns: repeat(4, 1fr); gap: 1.5rem;">
+                            <div class="service-item" style="text-align: center; cursor: pointer;" onclick="switchTab('orders', this)">
+                                <div style="width: 50px; height: 50px; background: #EEF2FF; border-radius: 1rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.5rem; color: var(--primary-color); font-size: 1.2rem;">
+                                    <i class="fa-solid fa-clipboard-list"></i>
+                                </div>
+                                <span style="font-size: 0.9rem; color: var(--text-primary);">我的订单</span>
+                            </div>
+                            <div class="service-item" style="text-align: center; cursor: pointer;" onclick="alert('收藏功能开发中')">
+                                <div style="width: 50px; height: 50px; background: #FFF7ED; border-radius: 1rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.5rem; color: #F97316; font-size: 1.2rem;">
+                                    <i class="fa-solid fa-star"></i>
+                                </div>
+                                <span style="font-size: 0.9rem; color: var(--text-primary);">我的收藏</span>
+                            </div>
+                            <div class="service-item" style="text-align: center; cursor: pointer;" onclick="switchTab('history', this)">
+                                <div style="width: 50px; height: 50px; background: #ECFDF5; border-radius: 1rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.5rem; color: #10B981; font-size: 1.2rem;">
+                                    <i class="fa-solid fa-clock-rotate-left"></i>
+                                </div>
+                                <span style="font-size: 0.9rem; color: var(--text-primary);">浏览足迹</span>
+                            </div>
+                            <div class="service-item" style="text-align: center; cursor: pointer;" onclick="alert('地址管理功能开发中')">
+                                <div style="width: 50px; height: 50px; background: #F3F4F6; border-radius: 1rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.5rem; color: var(--text-secondary); font-size: 1.2rem;">
+                                    <i class="fa-solid fa-location-dot"></i>
+                                </div>
+                                <span style="font-size: 0.9rem; color: var(--text-primary);">地址管理</span>
+                            </div>
+                            <div class="service-item" style="text-align: center; cursor: pointer;" onclick="alert('客户服务功能开发中')">
+                                <div style="width: 50px; height: 50px; background: #FDF2F8; border-radius: 1rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.5rem; color: #DB2777; font-size: 1.2rem;">
+                                    <i class="fa-solid fa-headset"></i>
+                                </div>
+                                <span style="font-size: 0.9rem; color: var(--text-primary);">客户服务</span>
+                            </div>
+                            <div class="service-item" style="text-align: center; cursor: pointer;" onclick="alert('设置功能开发中')">
+                                <div style="width: 50px; height: 50px; background: #F3F4F6; border-radius: 1rem; display: flex; align-items: center; justify-content: center; margin: 0 auto 0.5rem; color: var(--text-secondary); font-size: 1.2rem;">
+                                    <i class="fa-solid fa-gear"></i>
+                                </div>
+                                <span style="font-size: 0.9rem; color: var(--text-primary);">设置</span>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+
+                <div style="display: flex; flex-direction: column; gap: 1.5rem;">
+                    <div style="background: linear-gradient(to right, #1e293b, #0f172a); padding: 1.5rem; border-radius: 1rem; color: #FCD34D;">
+                        <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                            <h3 style="font-size: 1.1rem; color: #FCD34D;"><i class="fa-solid fa-crown"></i> SVIP 会员特权</h3>
+                            <span style="font-size: 0.8rem; background: rgba(253, 211, 77, 0.2); padding: 2px 8px; border-radius: 4px;">已激活</span>
+                        </div>
+                        <p style="font-size: 0.9rem; opacity: 0.8; margin-bottom: 1rem;">本月已省 ¥128.00</p>
+                        <div style="display: flex; gap: 0.5rem;">
+                            <span style="font-size: 0.75rem; border: 1px solid rgba(253, 211, 77, 0.3); padding: 2px 6px; border-radius: 4px;">免运费</span>
+                            <span style="font-size: 0.75rem; border: 1px solid rgba(253, 211, 77, 0.3); padding: 2px 6px; border-radius: 4px;">专属客服</span>
+                        </div>
+                    </div>
+
+                    <div style="background: white; padding: 1.5rem; border-radius: 1rem;">
+                        <h3 style="margin-bottom: 1rem; font-size: 1rem;">安全中心</h3>
+                        <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 0.8rem;">
+                            <span style="font-size: 0.9rem; color: var(--text-secondary);">实名认证</span>
+                            <span style="color: #10B981; font-size: 0.8rem;"><i class="fa-solid fa-check-circle"></i> 已认证</span>
+                        </div>
+                        <div style="display: flex; align-items: center; justify-content: space-between;">
+                            <span style="font-size: 0.9rem; color: var(--text-secondary);">账户安全</span>
+                            <span style="color: #10B981; font-size: 0.8rem;">高</span>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div id="orders-view" class="content-area">
+            <div class="welcome-section">
+                <h1>我的订单</h1>
+            </div>
+
+            <div style="display: flex; gap: 2rem; border-bottom: 1px solid var(--border-color); margin-bottom: 1.5rem;">
+                <div style="padding-bottom: 0.8rem; border-bottom: 2px solid var(--primary-color); color: var(--primary-color); font-weight: 600; cursor: pointer;">全部</div>
+                <div style="padding-bottom: 0.8rem; color: var(--text-secondary); cursor: pointer;">待付款</div>
+                <div style="padding-bottom: 0.8rem; color: var(--text-secondary); cursor: pointer;">待发货</div>
+                <div style="padding-bottom: 0.8rem; color: var(--text-secondary); cursor: pointer;">待收货</div>
+                <div style="padding-bottom: 0.8rem; color: var(--text-secondary); cursor: pointer;">待评价</div>
+            </div>
+
+            <div class="order-list" style="border-top: none; margin-top: 0; padding-top: 0;">
+                <div class="order-item">
+                    <div class="order-header">
+                        <span class="order-id">订单号: 202311080001</span>
+                        <span class="order-status">待收货</span>
+                    </div>
+                    <div class="order-content">
+                        <img src="https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=400&q=80" class="order-img">
+                        <div class="order-info">
+                            <div class="order-title">Sony WH-1000XM5 头戴式无线降噪耳机</div>
+                            <div class="order-meta">颜色：铂金银 | 官方标配</div>
+                        </div>
+                        <div class="order-price" style="font-weight: 600;">¥2,499.00</div>
+                    </div>
+                    <div class="order-footer">
+                        <button class="btn-sm btn-outline">查看物流</button>
+                        <button class="btn-sm btn-primary-sm">确认收货</button>
+                    </div>
+                </div>
+
+                <div class="order-item">
+                    <div class="order-header">
+                        <span class="order-id">订单号: 202310250089</span>
+                        <span class="order-status" style="color: var(--text-secondary);">已完成</span>
+                    </div>
+                    <div class="order-content">
+                        <img src="https://images.unsplash.com/photo-1506619216599-9d16d0903dfd?auto=format&fit=crop&w=400&q=80" class="order-img">
+                        <div class="order-info">
+                            <div class="order-title">Lululemon Align 瑜伽裤</div>
+                            <div class="order-meta">颜色：黑色 | 尺码：4</div>
+                        </div>
+                        <div class="order-price" style="font-weight: 600;">¥850.00</div>
+                    </div>
+                    <div class="order-footer">
+                        <button class="btn-sm btn-outline">申请售后</button>
+                        <button class="btn-sm btn-outline">评价晒单</button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal" id="product-modal">
+        <div class="modal-content">
+            <img src="" alt="Product" class="modal-img" id="modal-img">
+            <div class="modal-details">
+                <button class="modal-close" style="position: absolute; top: 1rem; right: 1rem; color: #333; font-size: 2rem;" onclick="closeModal()">&times;</button>
+                <span id="modal-tag" style="background: #EEF2FF; color: var(--primary-color); padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; font-weight: 600;">AI 推荐</span>
+                <h2 id="modal-title" style="margin: 1rem 0; font-size: 1.5rem;">Product Title</h2>
+                <p id="modal-desc" style="color: var(--text-secondary); line-height: 1.6; margin-bottom: 1.5rem;">Product description goes here...</p>
+
+                <div style="background: #F9FAFB; padding: 1rem; border-radius: 0.5rem; margin-bottom: 1.5rem;">
+                    <h5 style="margin-bottom: 0.5rem; color: var(--primary-color);"><i class="fa-solid fa-wand-magic-sparkles"></i> AI 推荐理由</h5>
+                    <p id="modal-reason" style="font-size: 0.9rem; color: #4B5563;">这款产品非常适合您，因为...</p>
+                </div>
+
+                <div style="display: flex; align-items: baseline; gap: 1rem; margin-bottom: 2rem;">
+                    <span id="modal-price" style="font-size: 2rem; font-weight: 700; color: #EF4444;">¥0.00</span>
+                    <span style="text-decoration: line-through; color: #9CA3AF;">¥9999</span>
+                </div>
+
+                <div style="display: flex; gap: 1rem;">
+                    <button style="flex: 1; background: var(--primary-color); color: white; border: none; padding: 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer; transition: opacity 0.2s;">立即购买</button>
+                    <button style="width: 60px; border: 1px solid var(--border-color); background: white; border-radius: 0.5rem; cursor: pointer; font-size: 1.2rem;"><i class="fa-regular fa-heart"></i></button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const products = [
+            {
+                id: 1,
+                title: "Sony WH-1000XM5 头戴式无线降噪耳机",
+                price: "2,499",
+                sales: "1.2万+",
+                img: "https://images.unsplash.com/photo-1618366712010-f4ae9c647dcb?auto=format&fit=crop&w=400&q=80",
+                reason: "基于您对高音质和通勤降噪的需求推荐",
+                tag: "降噪之王",
+                desc: "行业领先的降噪技术，30小时超长续航，佩戴舒适，音质纯净。",
+                category: "digital"
+            },
+            {
+                id: 2,
+                title: "Herman Miller Aeron 人体工学办公椅",
+                price: "8,800",
+                sales: "500+",
+                img: "https://images.unsplash.com/photo-1505843490538-5133c6c7d0e1?auto=format&fit=crop&w=400&q=80",
+                reason: "检测到您是久坐办公人群，保护腰椎首选",
+                tag: "护腰神器",
+                desc: "被誉为世界上最舒适的椅子，全网面设计，完美贴合人体曲线。",
+                category: "home"
+            },
+            {
+                id: 3,
+                title: "Dyson V12 Detect Slim 轻量吸尘器",
+                price: "4,190",
+                sales: "8000+",
+                img: "https://images.unsplash.com/photo-1563453392212-326f5e854473?auto=format&fit=crop&w=400&q=80",
+                reason: "适合养宠家庭，激光探测微尘",
+                tag: "清洁黑科技",
+                desc: "激光纤巧软绒吸头，智能吸力调节，整机过滤系统。",
+                category: "home"
+            },
+            {
+                id: 4,
+                title: "La Mer 海蓝之谜修护精萃水 150ml",
+                price: "1,160",
+                sales: "2万+",
+                img: "https://images.unsplash.com/photo-1620916566398-39f1143ab7be?auto=format&fit=crop&w=400&q=80",
+                reason: "您关注的护肤品牌，换季维稳必备",
+                tag: "贵妇级护肤",
+                desc: "品牌灵魂成分神奇活性精萃，深层保湿，修护屏障。",
+                category: "beauty"
+            },
+            {
+                id: 5,
+                title: "Keychron K2 Pro 机械键盘",
+                price: "468",
+                sales: "3000+",
+                img: "https://images.unsplash.com/photo-1595225476474-87563907a212?auto=format&fit=crop&w=400&q=80",
+                reason: "Mac/Win双系统完美适配，程序员首选",
+                tag: "生产力工具",
+                desc: "QMK/VIA开源改键，PBT键帽，蓝牙5.1双模连接。",
+                category: "digital"
+            },
+            {
+                id: 6,
+                title: "MacBook Air M2 13.6英寸",
+                price: "8,999",
+                sales: "5万+",
+                img: "https://placehold.co/400x300/e2e8f0/475569?text=MacBook+Air+M2",
+                reason: "轻薄便携，性能强劲，办公利器",
+                tag: "轻薄本",
+                desc: "Apple M2 芯片，Liquid 视网膜显示屏，四扬声器音响系统。",
+                category: "digital"
+            },
+            {
+                id: 7,
+                title: "Lululemon Align 瑜伽裤",
+                price: "850",
+                sales: "10万+",
+                img: "https://images.unsplash.com/photo-1506619216599-9d16d0903dfd?auto=format&fit=crop&w=400&q=80",
+                reason: "亲肤裸感，运动健身首选",
+                tag: "运动时尚",
+                desc: "Nulu 面料，黄油般软糯触感，轻盈透气。",
+                category: "clothing"
+            }
+        ];
+
+        let conversationContext = {
+            lastCategory: null,
+            step: 'initial'
+        };
+
+        document.addEventListener('DOMContentLoaded', () => {
+            renderProducts();
+            setTimeout(() => document.getElementById('chat-input').focus(), 500);
+        });
+
+        function switchTab(tabId, element) {
+            document.querySelectorAll('.nav-link').forEach(link => link.classList.remove('active'));
+
+            const navLink = document.querySelector(`.nav-link[onclick*="'${tabId}'"]`);
+            if (navLink) {
+                navLink.classList.add('active');
+            }
+
+            document.querySelectorAll('.content-area').forEach(area => area.classList.remove('active'));
+            const view = document.getElementById(tabId + '-view');
+            if (view) {
+                view.classList.add('active');
+            }
+        }
+
+        function renderProducts() {
+            const grid = document.getElementById('rec-grid');
+            grid.innerHTML = products.slice(0, 4).map(p => `
+                <div class="product-card" onclick="showProductModal(${p.id})">
+                    <div class="ai-badge"><i class="fa-solid fa-wand-magic-sparkles"></i> AI 甄选</div>
+                    <img src="${p.img}" class="product-img" alt="${p.title}">
+                    <div class="product-info">
+                        <div class="product-title">${p.title}</div>
+                        <div class="ai-reason">${p.reason}</div>
+                        <div class="product-meta">
+                            <span class="price">¥${p.price}</span>
+                            <span class="sales">已售 ${p.sales}</span>
+                        </div>
+                    </div>
+                </div>
+            `).join('');
+        }
+
+        function fillInput(text) {
+            const input = document.getElementById('chat-input');
+            input.value = text;
+            input.focus();
+            sendMessage();
+        }
+
+        function handleKeyPress(e) {
+            if (e.key === 'Enter') {
+                sendMessage();
+            }
+        }
+
+        function sendMessage() {
+            const input = document.getElementById('chat-input');
+            const text = input.value.trim();
+            if (!text) return;
+
+            addMessage(text, 'user');
+            input.value = '';
+
+            showTypingIndicator();
+
+            setTimeout(() => {
+                removeTypingIndicator();
+                generateAIResponse(text);
+            }, 1200);
+        }
+
+        function addMessage(text, sender) {
+            const messages = document.getElementById('chat-messages');
+            const div = document.createElement('div');
+            div.className = `message ${sender}`;
+            div.innerHTML = `
+                <div class="message-avatar"><i class="fa-solid ${sender === 'ai' ? 'fa-robot' : 'fa-user'}"></i></div>
+                <div class="message-content">${text}</div>
+            `;
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function showTypingIndicator() {
+            const messages = document.getElementById('chat-messages');
+            const div = document.createElement('div');
+            div.id = 'typing-indicator';
+            div.className = 'message ai';
+            div.innerHTML = `
+                <div class="message-avatar"><i class="fa-solid fa-robot"></i></div>
+                <div class="message-content">
+                    <div class="typing-indicator">
+                        <div class="typing-dot"></div>
+                        <div class="typing-dot"></div>
+                        <div class="typing-dot"></div>
+                    </div>
+                </div>
+            `;
+            messages.appendChild(div);
+            messages.scrollTop = messages.scrollHeight;
+        }
+
+        function removeTypingIndicator() {
+            const el = document.getElementById('typing-indicator');
+            if (el) el.remove();
+        }
+
+        function generateAIResponse(userText) {
+            let replyText = "";
+            let recProducts = [];
+            let nextChips = [];
+
+            if (userText.includes("耳机") || userText.includes("音质")) {
+                replyText = "收到！针对**耳机**品类，我为您分析了全网评测。如果您注重降噪和音质，**Sony WH-1000XM5** 是目前的行业标杆；如果预算有限，我还可以推荐其他款式。";
+                recProducts = [products.find(p => p.id === 1)];
+                conversationContext.lastCategory = 'headphone';
+                nextChips = ["对比其他品牌", "看看入耳式", "预算1000以内"];
+            }
+            else if (userText.includes("键盘") || userText.includes("打字")) {
+                replyText = "好的，为您推荐这款 **Keychron K2 Pro**。它是目前最受程序员欢迎的机械键盘之一，支持热插拔和双系统切换。您主要用它来写代码还是打游戏？";
+                recProducts = [products.find(p => p.id === 5)];
+                conversationContext.lastCategory = 'keyboard';
+                nextChips = ["写代码为主", "打游戏为主", "需要静音轴"];
+            }
+            else if (userText.includes("电脑") || userText.includes("笔记本")) {
+                replyText = "选购笔记本需要考虑您的核心用途。为您推荐 **MacBook Air M2**，极致轻薄且续航超长，非常适合办公。如果您需要运行大型游戏或3D渲染，建议考虑性能本。";
+                recProducts = [products.find(p => p.id === 6)];
+                conversationContext.lastCategory = 'laptop';
+                nextChips = ["只用来办公", "需要剪视频", "推荐Windows本"];
+            }
+            else if (userText.includes("礼物") || userText.includes("送人")) {
+                replyText = "送礼确实需要花点心思！🎁 <br>如果对方喜欢数码产品，**Sony 耳机**或**机械键盘**都是不出错的选择；<br>如果是女性长辈或伴侣，**海蓝之谜精萃水**会显得非常体贴。";
+                recProducts = [products.find(p => p.id === 4), products.find(p => p.id === 1)];
+                nextChips = ["送给男朋友", "送给女朋友", "送给长辈"];
+            }
+            else if (userText.includes("对比") || userText.includes("便宜")) {
+                replyText = "明白，为您筛选了性价比更高的替代方案。这些产品在核心功能上表现接近，但价格更亲民。";
+                recProducts = [products.find(p => p.id === 5), products.find(p => p.id === 7)];
+                nextChips = ["看销量最高的", "只看自营"];
+            }
+            else if (userText.includes("下单") || userText.includes("买")) {
+                replyText = `
+                    <div class="order-confirm-card" style="background: #F0FDFA; padding: 1rem; border-radius: 8px; border: 1px solid #CCFBF1; margin-bottom: 0.5rem;">
+                        <h4 style="margin: 0 0 0.5rem 0; color: #0F766E;"><i class="fa-solid fa-file-invoice-dollar"></i> 订单确认</h4>
+                        <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
+                            <img src="${products[0].img}" style="width: 40px; height: 40px; border-radius: 4px; object-fit: cover;">
+                            <div>
+                                <div style="font-weight: 600; font-size: 0.9rem;">${products[0].title}</div>
+                                <div style="color: #EF4444; font-weight: 700;">¥${products[0].price}</div>
+                            </div>
+                        </div>
+                        <div style="font-size: 0.85rem; color: #555; margin-bottom: 0.5rem; border-top: 1px dashed #ddd; padding-top: 0.5rem;">
+                            <div><i class="fa-solid fa-location-dot"></i> 收货地址：深圳市南山区科技园... <span style="color: #2563EB; cursor: pointer;">[修改]</span></div>
+                            <div><i class="fa-brands fa-alipay"></i> 支付方式：支付宝</div>
+                        </div>
+                        <button onclick="addToCart('${products[0].title}'); this.innerText='已支付'; this.disabled=true; this.style.background='#10B981';" style="width: 100%; background: #0F766E; color: white; border: none; padding: 0.5rem; border-radius: 4px; cursor: pointer; font-weight: 600;">立即支付</button>
+                    </div>
+                    好的，已为您生成订单确认卡片。请核对信息，确认无误后点击支付按钮即可完成下单。
+                `;
+                nextChips = ["修改地址", "更换支付方式", "暂不下单"];
+            }
+            else if (userText.includes("取消") || userText.includes("退款")) {
+                replyText = "正在为您查询最近的订单...<br>找到订单 **202310250089 (Lululemon Align 瑜伽裤)** 处于未发货状态，符合取消条件。<br><br>已为您自动提交取消申请，预计退款将在 1-3 个工作日原路返回到您的支付账户。";
+                nextChips = ["查询退款进度", "查看其他订单"];
+            }
+            else if (userText.includes("退货") || userText.includes("售后")) {
+                replyText = `
+                    <div style="background: #FFF7ED; padding: 1rem; border-radius: 8px; border: 1px solid #FFEDD5; margin-bottom: 0.5rem;">
+                        <h4 style="margin: 0 0 0.5rem 0; color: #C2410C;"><i class="fa-solid fa-rotate-left"></i> 退货申请</h4>
+                        <p style="font-size: 0.9rem; margin-bottom: 0.5rem;">您选择的订单：<strong>Sony WH-1000XM5</strong></p>
+                        <p style="font-size: 0.9rem; margin-bottom: 0.5rem;">根据《电子产品三包规定》，该商品支持 7 天无理由退货。请选择退货原因：</p>
+                        <div style="display: flex; flex-wrap: wrap; gap: 0.5rem;">
+                            <button style="border: 1px solid #FB923C; background: white; color: #C2410C; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem;">质量问题</button>
+                            <button style="border: 1px solid #FB923C; background: white; color: #C2410C; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem;">商品不符</button>
+                            <button style="border: 1px solid #FB923C; background: white; color: #C2410C; padding: 4px 8px; border-radius: 4px; cursor: pointer; font-size: 0.8rem;">不喜欢/拍错</button>
+                        </div>
+                    </div>
+                    请点击上方按钮选择原因，我将为您生成寄回地址和运费险权益。
+                `;
+                nextChips = ["人工介入", "取消申请"];
+            }
+            else if (userText.includes("评价") || userText.includes("好评")) {
+                replyText = `
+                    <div style="background: #F5F3FF; padding: 1rem; border-radius: 8px; border: 1px solid #DDD6FE; margin-bottom: 0.5rem;">
+                        <h4 style="margin: 0 0 0.5rem 0; color: #7C3AED;"><i class="fa-solid fa-pen-nib"></i> 智能评价助手</h4>
+                        <p style="font-size: 0.9rem; color: #555;">已为您草拟好评内容：</p>
+                        <textarea style="width: 100%; height: 80px; padding: 0.5rem; border: 1px solid #C4B5FD; border-radius: 4px; margin-bottom: 0.5rem; font-family: sans-serif; resize: none;">穿着非常舒适，面料亲肤透气，做瑜伽动作完全没有束缚感。黑色很显瘦，尺码标准，物流也很快，推荐购买！⭐⭐⭐⭐⭐</textarea>
+                        <button onclick="this.innerText='已发布'; this.disabled=true; this.style.background='#7C3AED'; this.style.color='white';" style="width: 100%; background: white; color: #7C3AED; border: 1px solid #7C3AED; padding: 0.5rem; border-radius: 4px; cursor: pointer; font-weight: 600;">一键发布</button>
+                    </div>
+                    根据您的使用反馈，我帮您写了一段评价。您可以直接修改或点击“一键发布”赚取积分。
+                `;
+                nextChips = ["修改评价内容", "不评价了"];
+            }
+            else {
+                replyText = "我收到了您的需求。为了提供更精准的推荐，您能再提供一些细节吗？<br>比如：<br>1. 您的预算范围<br>2. 偏好的品牌<br>3. 具体的使用场景";
+                nextChips = ["预算500以内", "预算1000-2000", "注重性价比", "追求大牌"];
+            }
+
+            const messages = document.getElementById('chat-messages');
+            const div = document.createElement('div');
+            div.className = `message ai`;
+
+            let productsHtml = '';
+            if (recProducts.length > 0) {
+                productsHtml = `
+                    <div class="rec-card-in-chat">
+                        ${recProducts.map(p => `
+                            <div class="mini-card" onclick="showProductModal(${p.id})">
+                                <img src="${p.img}">
+                                <h5>${p.title}</h5>
+                                <div class="price">¥${p.price}</div>
+                                <button class="btn-add-cart" onclick="event.stopPropagation(); addToCart('${p.title}')">
+                                    <i class="fa-solid fa-plus"></i> 加购
+                                </button>
+                            </div>
+                        `).join('')}
+                    </div>
+                `;
+            }
+
+            div.innerHTML = `
+                <div class="message-avatar"><i class="fa-solid fa-robot"></i></div>
+                <div class="message-content">
+                    <span class="typing-text"></span>
+                    ${productsHtml}
+                </div>
+            `;
+            messages.appendChild(div);
+
+            const textSpan = div.querySelector('.typing-text');
+            typeText(textSpan, replyText, () => {
+                messages.scrollTop = messages.scrollHeight;
+            });
+
+            updateChips(nextChips);
+        }
+
+        function typeText(element, html, callback) {
+            element.innerHTML = html;
+            element.style.opacity = 0;
+
+            let opacity = 0;
+            const interval = setInterval(() => {
+                opacity += 0.1;
+                element.style.opacity = opacity;
+                if (opacity >= 1) {
+                    clearInterval(interval);
+                    if (callback) callback();
+                }
+            }, 30);
+        }
+
+        function updateChips(chips) {
+            const container = document.getElementById('suggestion-chips');
+            if (chips.length === 0) {
+                container.innerHTML = '';
+                return;
+            }
+
+            container.innerHTML = `
+                <span style="font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap;">猜你想问：</span>
+                ${chips.map(chip => `<button onclick="fillInput('${chip}')">${chip}</button>`).join('')}
+            `;
+        }
+
+        function addToCart(title) {
+            const toast = document.createElement('div');
+            toast.style.position = 'fixed';
+            toast.style.top = '20px';
+            toast.style.left = '50%';
+            toast.style.transform = 'translateX(-50%)';
+            toast.style.backgroundColor = '#10B981';
+            toast.style.color = 'white';
+            toast.style.padding = '10px 20px';
+            toast.style.borderRadius = '30px';
+            toast.style.zIndex = '9999';
+            toast.style.boxShadow = '0 4px 12px rgba(0,0,0,0.15)';
+            toast.innerHTML = `<i class="fa-solid fa-check"></i> 已将 <strong>${title}</strong> 加入购物车`;
+            document.body.appendChild(toast);
+
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                toast.style.transition = 'opacity 0.5s';
+                setTimeout(() => toast.remove(), 500);
+            }, 2000);
+
+            const badges = document.querySelectorAll('.header-actions .badge');
+            badges.forEach(b => {
+                b.innerText = parseInt(b.innerText) + 1;
+                b.style.transform = 'scale(1.2)';
+                setTimeout(() => b.style.transform = 'scale(1)', 200);
+            });
+        }
+
+        function showProductModal(id) {
+            const p = products.find(x => x.id === id);
+            if (!p) return;
+
+            document.getElementById('modal-img').src = p.img;
+            document.getElementById('modal-title').textContent = p.title;
+            document.getElementById('modal-price').textContent = '¥' + p.price;
+            document.getElementById('modal-reason').textContent = p.reason;
+            document.getElementById('modal-desc').textContent = p.desc;
+            document.getElementById('modal-tag').textContent = p.tag;
+
+            document.getElementById('product-modal').classList.add('active');
+        }
+
+        function closeModal() {
+            document.getElementById('product-modal').classList.remove('active');
+        }
+
+        document.getElementById('product-modal').addEventListener('click', (e) => {
+            if (e.target.id === 'product-modal') closeModal();
+        });
+
+        const headerSearchInput = document.getElementById('headerSearchInput');
+        if (headerSearchInput) {
+            headerSearchInput.addEventListener('keydown', function(e) {
+                if (e.key === 'Enter') {
+                    const query = this.value.trim();
+                    if (query) {
+                        window.location.href = `./smart_search_results.html?q=${encodeURIComponent(query)}`;
+                    } else {
+                        window.location.href = './smart_search_results.html';
+                    }
+                }
+            });
+        }
+    </script>
+</body>
+</html>
+

@@ -1,0 +1,245 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - 首页</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link active">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4>Alex Johnson</h4>
+            <p>超级会员</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div class="search-bar">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="headerSearchInput" placeholder="搜索商品、品牌或粘贴需求...">
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/orders} + '\';'">
+                <i class="fa-regular fa-bell"></i>
+                <span class="badge">3</span>
+            </button>
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
+                <i class="fa-solid fa-cart-shopping"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active">
+        <div class="welcome-section">
+            <h1>下午好，Alex 👋</h1>
+            <p>根据您的近期浏览，AI 为您精选了以下高性价比商品</p>
+        </div>
+
+        <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+            <span><i class="fa-solid fa-fire" style="color: #F59E0B; margin-right: 8px;"></i>AI 每日精选</span>
+            <a th:href="@{/recommendations}" style="font-size: 0.875rem; color: var(--primary-color); text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 500; transition: all 0.2s;">
+                查看更多 <i class="fa-solid fa-chevron-right" style="font-size: 0.75rem;"></i>
+            </a>
+        </div>
+
+        <div class="rec-grid" id="rec-grid"></div>
+
+        <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
+            <span><i class="fa-solid fa-bolt" style="color: #8B5CF6; margin-right: 8px;"></i>猜你喜欢</span>
+            <a th:href="@{/recommendations}" style="font-size: 0.875rem; color: var(--primary-color); text-decoration: none; display: flex; align-items: center; gap: 4px; font-weight: 500; transition: all 0.2s;">
+                查看更多 <i class="fa-solid fa-chevron-right" style="font-size: 0.75rem;"></i>
+            </a>
+        </div>
+
+        <div class="guess-section">
+            <div class="product-card">
+                <div class="ai-badge" style="background: linear-gradient(135deg, #10B981 0%, #3B82F6 100%);"><i class="fa-solid fa-thumbs-up"></i> 猜你喜欢</div>
+                <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Headphones">
+                <div class="product-info">
+                    <div class="product-title">Sony WH-1000XM5 头戴式降噪耳机</div>
+                    <div class="ai-reason">基于您最近搜索"降噪耳机"推荐</div>
+                    <div class="product-meta">
+                        <span class="price">¥2,399</span>
+                        <span class="sales">已售 1万+</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="product-card">
+                <div class="ai-badge" style="background: linear-gradient(135deg, #F59E0B 0%, #EF4444 100%);"><i class="fa-solid fa-fire"></i> 季末热销</div>
+                <img src="https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=400&q=80" class="product-img" alt="T-Shirt">
+                <div class="product-info">
+                    <div class="product-title">Uniqlo AIRism 凉感圆领T恤</div>
+                    <div class="ai-reason">气温回升，为您推荐当季新品</div>
+                    <div class="product-meta">
+                        <span class="price">¥79</span>
+                        <span class="sales">已售 10万+</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="product-card">
+                <div class="ai-badge" style="background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);"><i class="fa-solid fa-gift"></i> 送礼首选</div>
+                <img src="https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Mouse">
+                <div class="product-info">
+                    <div class="product-title">Logitech MX Master 3S 无线鼠标</div>
+                    <div class="ai-reason">适合送给男朋友的科技好物</div>
+                    <div class="product-meta">
+                        <span class="price">¥599</span>
+                        <span class="sales">已售 2万+</span>
+                    </div>
+                </div>
+            </div>
+
+            <div class="product-card">
+                <div class="ai-badge" style="background: linear-gradient(135deg, #F97316 0%, #F59E0B 100%);"><i class="fa-solid fa-star"></i> 好评如潮</div>
+                <img src="https://images.unsplash.com/photo-1517668808822-9ebb02f2a0e6?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Coffee Machine">
+                <div class="product-info">
+                    <div class="product-title">Nespresso Essenza Mini 胶囊咖啡机</div>
+                    <div class="ai-reason">小巧便捷，一键萃取香浓咖啡</div>
+                    <div class="product-meta">
+                        <span class="price">¥899</span>
+                        <span class="sales">已售 5万+</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const products = [
+        {
+            id: 1,
+            name: "Sony WH-1000XM5 头戴式降噪耳机",
+            reason: "基于您最近搜索\"降噪耳机\"推荐",
+            price: "¥2,399",
+            sales: "月售 1.2万+",
+            tag: "高端旗舰",
+            image: "https://images.unsplash.com/photo-1519677100203-a0e668c92439?auto=format&fit=crop&w=800&q=80"
+        },
+        {
+            id: 2,
+            name: "Apple AirPods Pro 2 主动降噪耳机",
+            reason: "适合苹果生态用户，无缝切换",
+            price: "¥1,899",
+            sales: "月售 2.3万+",
+            tag: "苹果用户优选",
+            image: "https://images.unsplash.com/photo-1588421357574-87938a86fa28?auto=format&fit=crop&w=800&q=80"
+        },
+        {
+            id: 3,
+            name: "Bose QuietComfort 45 头戴式耳机",
+            reason: "通勤场景降噪表现优秀",
+            price: "¥1,799",
+            sales: "月售 8,000+",
+            tag: "通勤首选",
+            image: "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=800&q=80"
+        },
+        {
+            id: 4,
+            name: "Beats Studio Buds+ 入耳式降噪耳机",
+            reason: "年轻潮流设计，适合日常通勤",
+            price: "¥1,099",
+            sales: "月售 1.5万+",
+            tag: "潮流之选",
+            image: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80"
+        }
+    ];
+
+    function renderProducts() {
+        const grid = document.getElementById("rec-grid");
+        if (!grid) {
+            return;
+        }
+        grid.innerHTML = "";
+        products.forEach(p => {
+            const card = document.createElement("div");
+            card.className = "product-card";
+            card.innerHTML = `
+                <div class="ai-badge"><i class="fa-solid fa-robot"></i> ${p.tag}</div>
+                <img src="${p.image}" class="product-img" alt="${p.name}">
+                <div class="product-info">
+                    <div class="product-title">${p.name}</div>
+                    <div class="ai-reason">${p.reason}</div>
+                    <div class="product-meta">
+                        <span class="price">${p.price}</span>
+                        <span class="sales">${p.sales}</span>
+                    </div>
+                </div>
+            `;
+            card.addEventListener("click", () => {
+                window.location.href = "/recommendations";
+            });
+            grid.appendChild(card);
+        });
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        renderProducts();
+        const headerSearchInput = document.getElementById("headerSearchInput");
+        if (headerSearchInput) {
+            headerSearchInput.addEventListener("keypress", event => {
+                if (event.key === "Enter") {
+                    window.location.href = "/recommendations";
+                }
+            });
+        }
+    });
+</script>
+</body>
+</html>

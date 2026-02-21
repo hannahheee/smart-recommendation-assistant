@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - 我的收藏</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link active">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4>Alex Johnson</h4>
+            <p>超级会员</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div class="search-bar">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="headerSearchInput" placeholder="搜索收藏夹内的商品...">
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/orders} + '\';'">
+                <i class="fa-regular fa-bell"></i>
+                <span class="badge">3</span>
+            </button>
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
+                <i class="fa-solid fa-cart-shopping"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active">
+        <div class="welcome-section">
+            <h1>我的收藏</h1>
+            <p>查看你关注的好物和降价提醒</p>
+        </div>
+        <div class="rec-grid">
+            <div class="product-card">
+                <div class="ai-badge"><i class="fa-solid fa-tag"></i> 降价提醒</div>
+                <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Watch">
+                <div class="product-info">
+                    <div class="product-title">Apple Watch Series 8 智能手表 GPS款</div>
+                    <div class="ai-reason">比您收藏时降价 ¥200</div>
+                    <div class="product-meta">
+                        <span class="price">¥2,799</span>
+                        <span class="sales">已售 5万+</span>
+                    </div>
+                </div>
+            </div>
+            <div class="product-card">
+                <div class="ai-badge" style="background: linear-gradient(135deg, #10B981 0%, #3B82F6 100%);"><i class="fa-solid fa-heart"></i> 收藏较多</div>
+                <img src="https://images.unsplash.com/photo-1542291026-7eec264c27ff?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Sneakers">
+                <div class="product-info">
+                    <div class="product-title">Nike Air Max 运动休闲鞋</div>
+                    <div class="ai-reason">与你相似的用户也收藏了这件商品</div>
+                    <div class="product-meta">
+                        <span class="price">¥799</span>
+                        <span class="sales">已售 3万+</span>
+                    </div>
+                </div>
+            </div>
+            <div class="product-card">
+                <div class="ai-badge" style="background: linear-gradient(135deg, #F97316 0%, #F59E0B 100%);"><i class="fa-solid fa-bell"></i> 即将涨价</div>
+                <img src="https://images.unsplash.com/photo-1582719478250-c89cae4dc85b?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Vacuum">
+                <div class="product-info">
+                    <div class="product-title">戴森 Dyson V12 无绳吸尘器</div>
+                    <div class="ai-reason">活动即将结束，建议尽快下单</div>
+                    <div class="product-meta">
+                        <span class="price">¥3,999</span>
+                        <span class="sales">已售 8,000+</span>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    document.addEventListener("DOMContentLoaded", () => {
+        const headerSearchInput = document.getElementById("headerSearchInput");
+        if (headerSearchInput) {
+            headerSearchInput.addEventListener("keypress", event => {
+                if (event.key === "Enter") {
+                    alert("这里可以接入收藏夹搜索过滤功能。");
+                }
+            });
+        }
+    });
+</script>
+</body>
+</html>

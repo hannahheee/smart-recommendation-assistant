@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>码上优选 - AI 导购对话</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css}">
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link active">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4>Alex Johnson</h4>
+            <p>超级会员</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div class="search-bar">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <input type="text" id="headerSearchInput" placeholder="搜索商品、品牌或粘贴需求...">
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/orders} + '\';'">
+                <i class="fa-regular fa-bell"></i>
+                <span class="badge">3</span>
+            </button>
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
+                <i class="fa-solid fa-cart-shopping"></i>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active" style="padding: 1.5rem; height: calc(100vh - 70px);">
+        <div class="chat-container">
+            <div class="chat-header">
+                <div style="display: flex; align-items: center; gap: 0.75rem;">
+                    <div style="width: 36px; height: 36px; background: linear-gradient(135deg, #6366F1 0%, #8B5CF6 100%); border-radius: 50%; display: flex; align-items: center; justify-content: center; color: white;">
+                        <i class="fa-solid fa-robot"></i>
+                    </div>
+                    <div>
+                        <h4 style="font-size: 1rem; margin-bottom: 2px;">智能导购助手</h4>
+                        <p style="font-size: 0.75rem; color: #10B981;"><i class="fa-solid fa-circle" style="font-size: 8px;"></i> 在线</p>
+                    </div>
+                </div>
+                <button style="background: none; border: none; color: var(--text-secondary); cursor: pointer;">
+                    <i class="fa-solid fa-ellipsis-vertical"></i>
+                </button>
+            </div>
+
+            <div class="chat-messages" id="chat-messages">
+                <div class="message ai">
+                    <div class="message-avatar"><i class="fa-solid fa-robot"></i></div>
+                    <div class="message-content">
+                        您好！我是您的专属 AI 导购。您可以直接告诉我您的需求，例如：<br>
+                        “我想买个送给程序员男朋友的礼物，预算500元”<br>
+                        “推荐几款适合小户型的扫地机器人”<br>
+                        我会为您精准推荐全网最适合的商品。
+                    </div>
+                </div>
+            </div>
+
+            <div class="chat-input-area">
+                <div class="input-wrapper" onclick="document.getElementById('chat-input').focus()">
+                    <button style="background: none; border: none; color: var(--text-secondary); cursor: pointer;" title="上传图片">
+                        <i class="fa-solid fa-image"></i>
+                    </button>
+                    <input type="text" class="chat-input" id="chat-input" placeholder="输入您的需求，让 AI 为您挑选..." onkeypress="handleKeyPress(event)">
+                    <button class="send-btn" onclick="sendMessage()">
+                        <i class="fa-solid fa-paper-plane"></i>
+                    </button>
+                </div>
+                <div class="suggestion-chips" id="suggestion-chips">
+                    <span style="font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap;">猜你想问：</span>
+                    <button onclick="fillInput('性价比高的降噪耳机')">性价比高的降噪耳机</button>
+                    <button onclick="fillInput('适合新手的机械键盘')">适合新手的机械键盘</button>
+                    <button onclick="fillInput('300元以内的护肤礼盒')">300元以内的护肤礼盒</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const products = [
+        {
+            id: 1,
+            name: "Sony WH-1000XM5 头戴式降噪耳机",
+            reason: "基于您最近搜索\"降噪耳机\"推荐",
+            price: "¥2,399",
+            sales: "月售 1.2万+",
+            tag: "高端旗舰",
+            image: "https://images.unsplash.com/photo-1519677100203-a0e668c92439?auto=format&fit=crop&w=800&q=80"
+        },
+        {
+            id: 2,
+            name: "Apple AirPods Pro 2 主动降噪耳机",
+            reason: "适合苹果生态用户，无缝切换",
+            price: "¥1,899",
+            sales: "月售 2.3万+",
+            tag: "苹果用户优选",
+            image: "https://images.unsplash.com/photo-1588421357574-87938a86fa28?auto=format&fit=crop&w=800&q=80"
+        },
+        {
+            id: 3,
+            name: "Bose QuietComfort 45 头戴式耳机",
+            reason: "通勤场景降噪表现优秀",
+            price: "¥1,799",
+            sales: "月售 8,000+",
+            tag: "通勤首选",
+            image: "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=800&q=80"
+        },
+        {
+            id: 4,
+            name: "Beats Studio Buds+ 入耳式降噪耳机",
+            reason: "年轻潮流设计，适合日常通勤",
+            price: "¥1,099",
+            sales: "月售 1.5万+",
+            tag: "潮流之选",
+            image: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80"
+        }
+    ];
+
+    function fillInput(text) {
+        const input = document.getElementById("chat-input");
+        if (input) {
+            input.value = text;
+            input.focus();
+        }
+    }
+
+    function handleKeyPress(event) {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            sendMessage();
+        }
+    }
+
+    function sendMessage() {
+        const input = document.getElementById("chat-input");
+        const text = input ? input.value.trim() : "";
+        if (!text) {
+            return;
+        }
+        addMessage(text, "user");
+        input.value = "";
+        addTypingIndicator();
+        setTimeout(() => {
+            removeTypingIndicator();
+            const response = generateAIResponse(text);
+            addMessage(response, "ai");
+        }, 800);
+    }
+
+    function addMessage(text, type) {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        const message = document.createElement("div");
+        message.className = "message " + type;
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = type === "ai" ? '<i class="fa-solid fa-robot"></i>' : '<i class="fa-solid fa-user"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
+        content.innerHTML = text;
+        message.appendChild(avatar);
+        message.appendChild(content);
+        container.appendChild(message);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function addTypingIndicator() {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        const wrapper = document.createElement("div");
+        wrapper.className = "message ai";
+        wrapper.id = "typing-indicator-wrapper";
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
+        const indicator = document.createElement("div");
+        indicator.className = "typing-indicator";
+        indicator.innerHTML = '<span class="typing-dot"></span><span class="typing-dot"></span><span class="typing-dot"></span>';
+        content.appendChild(indicator);
+        wrapper.appendChild(avatar);
+        wrapper.appendChild(content);
+        container.appendChild(wrapper);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function removeTypingIndicator() {
+        const wrapper = document.getElementById("typing-indicator-wrapper");
+        if (wrapper && wrapper.parentNode) {
+            wrapper.parentNode.removeChild(wrapper);
+        }
+    }
+
+    function generateAIResponse(text) {
+        const lower = text.toLowerCase();
+        if (lower.includes("耳机")) {
+            return buildProductResponse("为您推荐以下几款热门耳机：");
+        }
+        if (lower.includes("键盘")) {
+            return "针对机械键盘，我建议优先选择热插拔轴体、PBT 键帽且支持多设备连接的型号，这样在手感和实用性上更均衡。";
+        }
+        if (lower.includes("礼物")) {
+            return "送礼建议优先选择兼具品质感和实用性的产品，例如智能穿戴设备、护肤礼盒或家用小电器，我也可以根据对方的职业和兴趣帮你精细筛选。";
+        }
+        return "我已经根据你的描述分析完成，可以继续补充预算、品牌偏好或使用场景，我会为你进一步精准筛选。";
+    }
+
+    function buildProductResponse(prefix) {
+        let html = prefix + "<div class='rec-card-in-chat'>";
+        products.forEach(p => {
+            html += `
+                <div class="mini-card" onclick="window.location.href='/recommendations'">
+                    <img src="${p.image}" alt="${p.name}">
+                    <h5>${p.name}</h5>
+                    <div class="price">${p.price}</div>
+                    <button class="btn-add-cart" onclick="event.stopPropagation(); addToCart(${p.id});">
+                        <i class="fa-solid fa-cart-plus"></i> 加入购物车
+                    </button>
+                </div>
+            `;
+        });
+        html += "</div>";
+        return html;
+    }
+
+    function addToCart(id) {
+        alert("商品已加入购物车（示例交互，未真实下单）");
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        const headerSearchInput = document.getElementById("headerSearchInput");
+        if (headerSearchInput) {
+            headerSearchInput.addEventListener("keypress", event => {
+                if (event.key === "Enter") {
+                    window.location.href = "/recommendations";
+                }
+            });
+        }
+    });
+</script>
+</body>
+</html>
