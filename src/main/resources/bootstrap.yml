@@ -1,0 +1,18 @@
+spring:
+  application:
+    name: smart-recommendation-assistant
+  profiles:
+    active: dev
+  cloud:
+    nacos:
+      server-addr: 117.72.88.11:8848
+      username: nacos
+      password: susan123
+      config:
+        namespace: mall
+        group: susan-mall-cloud
+        file-extension: yaml
+        enabled: true
+      discovery:
+        namespace: mall
+        group: susan-mall-cloud

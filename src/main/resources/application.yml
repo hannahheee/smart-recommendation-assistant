@@ -4,3 +4,34 @@ server:
 spring:
   application:
     name: smart-recommendation-assistant
+  cloud:
+    openfeign:
+      client:
+        config:
+          # 配置 contextId 对应的 Feign Client
+          productFeignClient:
+            url: http://localhost:8023
+#          # 保留服务名配置以防万一
+#          mall-product-api:
+#            url: http://localhost:8023
+  datasource:
+    url: jdbc:postgresql://localhost:5432/sra_vector_store
+    username: postgres
+    password: ${POSTGRES_PASSWORD:123456}
+    driver-class-name: org.postgresql.Driver
+  ai:
+    vectorstore:
+      pgvector:
+        # 自动初始化数据库 Schema（创建 vector 扩展和表）
+        initialize-schema: true
+        index-type: HNSW
+        distance-type: COSINE_DISTANCE
+        dimensions: 1536
+    dashscope:
+      api-key: ${DASHSCOPE_API_KEY}
+      chat:
+        options:
+          model: qwen3-max
+      embedding:
+        options:
+          model: text-embedding-v2
