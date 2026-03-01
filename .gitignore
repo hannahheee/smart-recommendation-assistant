@@ -6,4 +6,5 @@ target
 .idea/
 *.log
 logs
+docs
 *.DS_Store
