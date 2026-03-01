@@ -1,6 +1,61 @@
 server:
   port: 8028
 
+sra:
+  task:
+    sync-products:
+      cron: "0 0/3 * * * ?"
+    refresh-daily-picks:
+      cron: "0 0/3 * * * ?"
+    refresh-personalized:
+      cron: "0 0/3 * * * ?"
+  recommendation:
+    default:
+      daily-picks:
+        - productId: "P1001"
+          title: "智能人体工学椅"
+          reason: "久坐办公必备，保护腰椎，提升工作效率。"
+          price: 1299.00
+          inStock: true
+          saleCount: 888
+          coverUrl: "https://images.unsplash.com/photo-1592078615290-033ee584e267?auto=format&fit=crop&w=300&q=80"
+        - productId: "P1002"
+          title: "无线降噪耳机"
+          reason: "沉浸式听觉体验，远离喧嚣，专注自我。"
+          price: 899.00
+          inStock: true
+          saleCount: 666
+          coverUrl: "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=300&q=80"
+        - productId: "P1003"
+          title: "机械键盘 K8 Pro"
+          reason: "程序员最爱，手感极佳，代码如飞。"
+          price: 599.00
+          inStock: true
+          saleCount: 1024
+          coverUrl: "https://images.unsplash.com/photo-1587829741301-dc798b91a603?auto=format&fit=crop&w=300&q=80"
+      personalized:
+        - productId: "P2001"
+          title: "4K高清显示器"
+          reason: "超清画质，色彩还原，设计编程两相宜。"
+          price: 2499.00
+          inStock: true
+          saleCount: 300
+          coverUrl: "https://images.unsplash.com/photo-1527443224154-c4a3942d3acf?auto=format&fit=crop&w=300&q=80"
+        - productId: "P2002"
+          title: "Type-C 扩展坞"
+          reason: "一站式解决接口不足，办公更便捷。"
+          price: 199.00
+          inStock: true
+          saleCount: 500
+          coverUrl: "https://images.unsplash.com/photo-1573164713714-d95e436ab8d6?auto=format&fit=crop&w=300&q=80"
+        - productId: "P2003"
+          title: "智能台灯"
+          reason: "护眼光照，智能调光，陪伴你的每一个夜晚。"
+          price: 299.00
+          inStock: true
+          saleCount: 1200
+          coverUrl: "https://images.unsplash.com/photo-1507473888900-52e1adad5420?auto=format&fit=crop&w=300&q=80"
+
 spring:
   application:
     name: smart-recommendation-assistant
@@ -11,9 +66,17 @@ spring:
           # 配置 contextId 对应的 Feign Client
           productFeignClient:
             url: http://localhost:8023
+          userFeignClient:
+            url: http://localhost:8024 # 假设用户服务运行在 8024 端口，请根据实际情况修改
 #          # 保留服务名配置以防万一
 #          mall-product-api:
 #            url: http://localhost:8023
+  data:
+    redis:
+      host: 117.72.88.11
+      port: 6379
+      password: susan123
+      database: 2
   datasource:
     url: jdbc:postgresql://localhost:5432/sra_vector_store
     username: postgres

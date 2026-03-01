@@ -96,7 +96,11 @@
             </a>
         </div>
 
-        <div class="rec-grid" id="rec-grid"></div>
+        <div class="rec-grid" id="rec-grid">
+            <div class="loading-state" style="grid-column: 1/-1; text-align: center; padding: 2rem; color: var(--text-secondary);">
+                <i class="fa-solid fa-spinner fa-spin"></i> 正在生成每日精选...
+            </div>
+        </div>
 
         <div class="section-title" style="display: flex; justify-content: space-between; align-items: center;">
             <span><i class="fa-solid fa-bolt" style="color: #8B5CF6; margin-right: 8px;"></i>猜你喜欢</span>
@@ -105,124 +109,80 @@
             </a>
         </div>
 
-        <div class="guess-section">
-            <div class="product-card">
-                <div class="ai-badge" style="background: linear-gradient(135deg, #10B981 0%, #3B82F6 100%);"><i class="fa-solid fa-thumbs-up"></i> 猜你喜欢</div>
-                <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Headphones">
-                <div class="product-info">
-                    <div class="product-title">Sony WH-1000XM5 头戴式降噪耳机</div>
-                    <div class="ai-reason">基于您最近搜索"降噪耳机"推荐</div>
-                    <div class="product-meta">
-                        <span class="price">¥2,399</span>
-                        <span class="sales">已售 1万+</span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="product-card">
-                <div class="ai-badge" style="background: linear-gradient(135deg, #F59E0B 0%, #EF4444 100%);"><i class="fa-solid fa-fire"></i> 季末热销</div>
-                <img src="https://images.unsplash.com/photo-1521572163474-6864f9cf17ab?auto=format&fit=crop&w=400&q=80" class="product-img" alt="T-Shirt">
-                <div class="product-info">
-                    <div class="product-title">Uniqlo AIRism 凉感圆领T恤</div>
-                    <div class="ai-reason">气温回升，为您推荐当季新品</div>
-                    <div class="product-meta">
-                        <span class="price">¥79</span>
-                        <span class="sales">已售 10万+</span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="product-card">
-                <div class="ai-badge" style="background: linear-gradient(135deg, #8B5CF6 0%, #EC4899 100%);"><i class="fa-solid fa-gift"></i> 送礼首选</div>
-                <img src="https://images.unsplash.com/photo-1527864550417-7fd91fc51a46?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Mouse">
-                <div class="product-info">
-                    <div class="product-title">Logitech MX Master 3S 无线鼠标</div>
-                    <div class="ai-reason">适合送给男朋友的科技好物</div>
-                    <div class="product-meta">
-                        <span class="price">¥599</span>
-                        <span class="sales">已售 2万+</span>
-                    </div>
-                </div>
-            </div>
-
-            <div class="product-card">
-                <div class="ai-badge" style="background: linear-gradient(135deg, #F97316 0%, #F59E0B 100%);"><i class="fa-solid fa-star"></i> 好评如潮</div>
-                <img src="https://images.unsplash.com/photo-1517668808822-9ebb02f2a0e6?auto=format&fit=crop&w=400&q=80" class="product-img" alt="Coffee Machine">
-                <div class="product-info">
-                    <div class="product-title">Nespresso Essenza Mini 胶囊咖啡机</div>
-                    <div class="ai-reason">小巧便捷，一键萃取香浓咖啡</div>
-                    <div class="product-meta">
-                        <span class="price">¥899</span>
-                        <span class="sales">已售 5万+</span>
-                    </div>
-                </div>
+        <div class="guess-section" id="guess-grid">
+            <div class="loading-state" style="width: 100%; text-align: center; padding: 2rem; color: var(--text-secondary);">
+                <i class="fa-solid fa-spinner fa-spin"></i> 正在分析您的喜好...
             </div>
         </div>
     </div>
 </div>
 
 <script>
-    const products = [
-        {
-            id: 1,
-            name: "Sony WH-1000XM5 头戴式降噪耳机",
-            reason: "基于您最近搜索\"降噪耳机\"推荐",
-            price: "¥2,399",
-            sales: "月售 1.2万+",
-            tag: "高端旗舰",
-            image: "https://images.unsplash.com/photo-1519677100203-a0e668c92439?auto=format&fit=crop&w=800&q=80"
-        },
-        {
-            id: 2,
-            name: "Apple AirPods Pro 2 主动降噪耳机",
-            reason: "适合苹果生态用户，无缝切换",
-            price: "¥1,899",
-            sales: "月售 2.3万+",
-            tag: "苹果用户优选",
-            image: "https://images.unsplash.com/photo-1588421357574-87938a86fa28?auto=format&fit=crop&w=800&q=80"
-        },
-        {
-            id: 3,
-            name: "Bose QuietComfort 45 头戴式耳机",
-            reason: "通勤场景降噪表现优秀",
-            price: "¥1,799",
-            sales: "月售 8,000+",
-            tag: "通勤首选",
-            image: "https://images.unsplash.com/photo-1546435770-a3e426bf472b?auto=format&fit=crop&w=800&q=80"
-        },
-        {
-            id: 4,
-            name: "Beats Studio Buds+ 入耳式降噪耳机",
-            reason: "年轻潮流设计，适合日常通勤",
-            price: "¥1,099",
-            sales: "月售 1.5万+",
-            tag: "潮流之选",
-            image: "https://images.unsplash.com/photo-1590658268037-6bf12165a8df?auto=format&fit=crop&w=800&q=80"
-        }
-    ];
+    const USER_ID = 1; // 模拟当前登录用户ID
 
-    function renderProducts() {
-        const grid = document.getElementById("rec-grid");
-        if (!grid) {
+    async function fetchDailyPicks() {
+        try {
+            const response = await fetch('/api/assistant/recommendations/daily-picks');
+            if (!response.ok) throw new Error('Network response was not ok');
+            const data = await response.json();
+            renderProducts(data.items, 'rec-grid', 'AI 精选');
+        } catch (error) {
+            console.error('Error fetching daily picks:', error);
+            document.getElementById('rec-grid').innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-secondary);">暂无推荐数据</div>';
+        }
+    }
+
+    async function fetchGuessYouLike() {
+        try {
+            const response = await fetch(`/api/assistant/recommendations/personalized?userId=${USER_ID}`);
+            if (!response.ok) throw new Error('Network response was not ok');
+            const data = await response.json();
+            renderProducts(data.items, 'guess-grid', '猜你喜欢');
+        } catch (error) {
+            console.error('Error fetching personalized recommendations:', error);
+            document.getElementById('guess-grid').innerHTML = '<div style="width: 100%; text-align: center; color: var(--text-secondary);">暂无推荐数据</div>';
+        }
+    }
+
+    function renderProducts(items, containerId, defaultTag) {
+        const grid = document.getElementById(containerId);
+        if (!grid) return;
+        
+        grid.innerHTML = "";
+        
+        if (!items || items.length === 0) {
+            grid.innerHTML = '<div style="grid-column: 1/-1; text-align: center; color: var(--text-secondary);">暂无推荐数据</div>';
             return;
         }
-        grid.innerHTML = "";
-        products.forEach(p => {
+
+        items.forEach(p => {
             const card = document.createElement("div");
             card.className = "product-card";
+            
+            // 格式化价格
+            const price = p.price ? `¥${p.price}` : '暂无报价';
+            // 格式化销量
+            const sales = p.saleCount ? `已售 ${p.saleCount}+` : '热销中';
+            // 处理图片 (如果没有图片，使用默认占位图)
+            const image = p.coverUrl && p.coverUrl !== "null" && p.coverUrl !== "" 
+                ? p.coverUrl 
+                : "https://images.unsplash.com/photo-1505740420928-5e560c06d30e?auto=format&fit=crop&w=400&q=80";
+
             card.innerHTML = `
-                <div class="ai-badge"><i class="fa-solid fa-robot"></i> ${p.tag}</div>
-                <img src="${p.image}" class="product-img" alt="${p.name}">
+                <div class="ai-badge"><i class="fa-solid fa-robot"></i> ${defaultTag}</div>
+                <img src="${image}" class="product-img" alt="${p.title}" onerror="this.src='https://via.placeholder.com/400x300?text=No+Image'">
                 <div class="product-info">
-                    <div class="product-title">${p.name}</div>
+                    <div class="product-title">${p.title}</div>
                     <div class="ai-reason">${p.reason}</div>
                     <div class="product-meta">
-                        <span class="price">${p.price}</span>
-                        <span class="sales">${p.sales}</span>
+                        <span class="price">${price}</span>
+                        <span class="sales">${sales}</span>
                     </div>
                 </div>
             `;
             card.addEventListener("click", () => {
+                // 这里的跳转可以根据productId跳转到详情页
+                // window.location.href = `/product/${p.productId}`;
                 window.location.href = "/recommendations";
             });
             grid.appendChild(card);
@@ -230,7 +190,9 @@
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-        renderProducts();
+        fetchDailyPicks();
+        fetchGuessYouLike();
+
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {

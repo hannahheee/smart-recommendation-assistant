@@ -14,6 +14,10 @@ public class ProductRecommendationItem {
 
     private boolean inStock;
 
+    private String coverUrl;
+
+    private Integer saleCount;
+
     public String getProductId() {
         return productId;
     }
@@ -52,6 +56,22 @@ public class ProductRecommendationItem {
 
     public void setInStock(boolean inStock) {
         this.inStock = inStock;
+    }
+
+    public String getCoverUrl() {
+        return coverUrl;
+    }
+
+    public void setCoverUrl(String coverUrl) {
+        this.coverUrl = coverUrl;
+    }
+
+    public Integer getSaleCount() {
+        return saleCount;
+    }
+
+    public void setSaleCount(Integer saleCount) {
+        this.saleCount = saleCount;
     }
 }
 

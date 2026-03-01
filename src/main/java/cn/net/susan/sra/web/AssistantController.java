@@ -8,9 +8,11 @@ import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -53,6 +55,30 @@ public class AssistantController {
     @PostMapping("/assistant/recommendations")
     public ResponseEntity<RecommendationResponse> recommend(@Valid @RequestBody RecommendationRequest request) {
         RecommendationResponse response = recommendationService.recommend(request);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * 个性化商品推荐接口
+     * 根据用户画像（浏览、收藏）生成推荐
+     *
+     * @param userId 用户ID
+     * @return 推荐商品列表
+     */
+    @GetMapping("/assistant/recommendations/personalized")
+    public ResponseEntity<RecommendationResponse> recommendPersonalized(@RequestParam Long userId) {
+        RecommendationResponse response = recommendationService.getPersonalizedRecommendations(userId);
+        return ResponseEntity.ok(response);
+    }
+
+    /**
+     * 每日精选推荐接口
+     *
+     * @return 推荐商品列表
+     */
+    @GetMapping("/assistant/recommendations/daily-picks")
+    public ResponseEntity<RecommendationResponse> recommendDailyPicks() {
+        RecommendationResponse response = recommendationService.getDailyPicks();
         return ResponseEntity.ok(response);
     }
 }

@@ -11,10 +11,10 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
-import java.nio.charset.StandardCharsets;
+import java.util.HashMap;
 import java.util.List;
-import java.util.UUID;
 import java.util.Map;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -28,6 +28,7 @@ public class ProductIngestionService {
 
     private final MallProductClient mallProductClient;
     private final VectorStore vectorStore;
+
 
     /**
      * 执行全量商品数据同步
@@ -90,23 +91,30 @@ public class ProductIngestionService {
         // 构建用于Embedding的文本内容
         String content = String.format(
                 "商品名称: %s\n价格: %s\n分类: %s\n品牌: %s\n描述: %s",
-                product.getName(),
-                product.getPrice(),
-                product.getCategoryName(),
-                product.getBrandName(),
+                product.getName() != null ? product.getName() : "",
+                product.getPrice() != null ? product.getPrice() : "",
+                product.getCategoryName() != null ? product.getCategoryName() : "",
+                product.getBrandName() != null ? product.getBrandName() : "",
                 product.getDetail() != null ? product.getDetail() : ""
         );
         
         // 设置元数据，用于后续的过滤和业务处理
-        Map<String, Object> metadata = Map.of(
-                "id", product.getId(),
-                "price", product.getPrice(),
-                "name", product.getName(),
-                "stock", product.getStock() != null ? product.getStock() : 0
-        );
+        Map<String, Object> metadata = new HashMap<>();
+        metadata.put("id", product.getId() != null ? product.getId() : 0L);
+        metadata.put("price", product.getPrice() != null ? product.getPrice() : 0);
+        metadata.put("name", product.getName() != null ? product.getName() : "");
+        metadata.put("stock", product.getStock() != null ? product.getStock() : 0);
+        metadata.put("coverUrl", product.getCoverUrl() != null ? product.getCoverUrl() : "");
+        metadata.put("saleCount", product.getSaleCount() != null ? product.getSaleCount() : 0);
         
         // 使用商品ID生成UUID作为Document ID，确保多次同步时的幂等性
-        String id = UUID.nameUUIDFromBytes(String.valueOf(product.getId()).getBytes(StandardCharsets.UTF_8)).toString();
+        String id;
+        if (product.getId() != null) {
+            id = UUID.nameUUIDFromBytes(String.valueOf(product.getId()).getBytes()).toString();
+        } else {
+            id = UUID.randomUUID().toString();
+        }
+        
         return new Document(id, content, metadata);
     }
 }

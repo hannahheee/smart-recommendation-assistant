@@ -14,6 +14,7 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -68,6 +69,27 @@ class AssistantControllerTest {
         mockMvc.perform(post("/api/assistant/recommendations")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
+    }
+
+    @Test
+    void should_return_daily_picks() throws Exception {
+        Mockito.when(recommendationService.getDailyPicks())
+                .thenReturn(cn.net.susan.sra.TestFixtures.recommendationResponse());
+
+        mockMvc.perform(get("/api/assistant/recommendations/daily-picks"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.items").isArray());
+    }
+
+    @Test
+    void should_return_personalized_recommendations() throws Exception {
+        Mockito.when(recommendationService.getPersonalizedRecommendations(Mockito.anyLong()))
+                .thenReturn(cn.net.susan.sra.TestFixtures.recommendationResponse());
+
+        mockMvc.perform(get("/api/assistant/recommendations/personalized")
+                        .param("userId", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isArray());
     }
