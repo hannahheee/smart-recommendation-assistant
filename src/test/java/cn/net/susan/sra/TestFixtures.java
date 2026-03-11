@@ -18,11 +18,12 @@ public final class TestFixtures {
         first.setProductId("P1001");
         first.setTitle("Keychron K2 Pro 机械键盘");
         first.setReason("测试推荐数据");
+        first.setSpec("87键 | 热插拔 | 蓝牙5.1");
         first.setPrice(new BigDecimal("999.00"));
         first.setInStock(true);
+        first.setSaleCount(1234);
         items.add(first);
 
         return new RecommendationResponse(items);
     }
 }
-

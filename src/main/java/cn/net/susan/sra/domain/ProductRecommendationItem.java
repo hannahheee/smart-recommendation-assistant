@@ -10,6 +10,10 @@ public class ProductRecommendationItem {
 
     private String reason;
 
+    private String spec;
+
+    private String brand;
+
     private BigDecimal price;
 
     private boolean inStock;
@@ -40,6 +44,22 @@ public class ProductRecommendationItem {
 
     public void setReason(String reason) {
         this.reason = reason;
+    }
+
+    public String getSpec() {
+        return spec;
+    }
+
+    public void setSpec(String spec) {
+        this.spec = spec;
+    }
+
+    public String getBrand() {
+        return brand;
+    }
+
+    public void setBrand(String brand) {
+        this.brand = brand;
     }
 
     public BigDecimal getPrice() {
@@ -74,4 +94,3 @@ public class ProductRecommendationItem {
         this.saleCount = saleCount;
     }
 }
-

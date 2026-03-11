@@ -90,11 +90,12 @@ public class ProductIngestionService {
     private Document toDocument(ProductDTO product) {
         // 构建用于Embedding的文本内容
         String content = String.format(
-                "商品名称: %s\n价格: %s\n分类: %s\n品牌: %s\n描述: %s",
+                "商品名称: %s\n价格: %s\n分类: %s\n品牌: %s\n型号: %s\n描述: %s",
                 product.getName() != null ? product.getName() : "",
                 product.getPrice() != null ? product.getPrice() : "",
                 product.getCategoryName() != null ? product.getCategoryName() : "",
                 product.getBrandName() != null ? product.getBrandName() : "",
+                product.getModel() != null ? product.getModel() : "",
                 product.getDetail() != null ? product.getDetail() : ""
         );
         
@@ -106,6 +107,8 @@ public class ProductIngestionService {
         metadata.put("stock", product.getStock() != null ? product.getStock() : 0);
         metadata.put("coverUrl", product.getCoverUrl() != null ? product.getCoverUrl() : "");
         metadata.put("saleCount", product.getSaleCount() != null ? product.getSaleCount() : 0);
+        metadata.put("spec", product.getModel() != null ? product.getModel() : "");
+        metadata.put("brand", product.getBrandName() != null ? product.getBrandName() : "");
         
         // 使用商品ID生成UUID作为Document ID，确保多次同步时的幂等性
         String id;
