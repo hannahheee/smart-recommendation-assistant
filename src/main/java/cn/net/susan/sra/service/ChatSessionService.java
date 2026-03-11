@@ -1,0 +1,35 @@
+package cn.net.susan.sra.service;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ConcurrentMap;
+import cn.net.susan.sra.domain.ChatSession;
+import org.springframework.stereotype.Service;
+
+@Service
+public class ChatSessionService {
+    private final ConcurrentMap<String, ChatSession> sessions = new ConcurrentHashMap<>();
+
+    public ChatSession createSession() {
+        String id = UUID.randomUUID().toString();
+        ChatSession s = new ChatSession();
+        s.setSessionId(id);
+        s.setCreatedAt(Instant.now());
+        s.setMessageCount(0);
+        sessions.put(id, s);
+        return s;
+    }
+
+    public Optional<ChatSession> findSession(String sessionId) {
+        return Optional.ofNullable(sessions.get(sessionId));
+    }
+
+    public void increaseCount(String sessionId) {
+        ChatSession s = sessions.get(sessionId);
+        if (s != null) {
+            s.setMessageCount(s.getMessageCount() + 1);
+        }
+    }
+}

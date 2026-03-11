@@ -104,9 +104,9 @@
                 <div class="message ai">
                     <div class="message-avatar"><i class="fa-solid fa-robot"></i></div>
                     <div class="message-content">
-                        您好！我是您的专属 AI 导购。您可以直接告诉我您的需求，例如：<br>
-                        “我想买个送给程序员男朋友的礼物，预算500元”<br>
-                        “推荐几款适合小户型的扫地机器人”<br>
+                        您好！我是您的专属导购员小马。您可以直接告诉我您的需求，例如：<br>
+                        “我想买个送给程序员男朋友的礼物，预算5000元”<br>
+                        “推荐几款适合程序员的笔记本电脑”<br>
                         我会为您精准推荐全网最适合的商品。
                     </div>
                 </div>
@@ -188,20 +188,159 @@
         }
     }
 
-    function sendMessage() {
+    let chatSessionId = null;
+
+    async function ensureSession() {
+        if (chatSessionId) {
+            return chatSessionId;
+        }
+        const resp = await fetch("/api/assistant/sessions", {
+            method: "POST"
+        });
+        if (!resp.ok) {
+            alert("创建会话失败，请稍后重试");
+            return null;
+        }
+        const data = await resp.json();
+        if (data && data.success && data.data && data.data.sessionId) {
+            chatSessionId = data.data.sessionId;
+            return chatSessionId;
+        }
+        alert("会话创建返回异常");
+        return null;
+    }
+
+    async function sendMessage() {
         const input = document.getElementById("chat-input");
         const text = input ? input.value.trim() : "";
         if (!text) {
             return;
         }
+        const sid = await ensureSession();
+        if (!sid) {
+            return;
+        }
         addMessage(text, "user");
         input.value = "";
         addTypingIndicator();
-        setTimeout(() => {
+        try {
+            const resp = await fetch("/api/assistant/chat", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json"
+                },
+                body: JSON.stringify({ sessionId: sid, message: text })
+            });
+            const json = await resp.json();
             removeTypingIndicator();
-            const response = generateAIResponse(text);
-            addMessage(response, "ai");
-        }, 800);
+            if (!resp.ok || !json.success) {
+                const msg = (json && json.message) ? json.message : "请求失败";
+                addMessage("抱歉，" + msg, "ai");
+                return;
+            }
+            const answer = json.data && json.data.answer ? json.data.answer : "我已经根据你的描述分析完成，请补充预算与偏好";
+            const prods = (json.data && Array.isArray(json.data.products)) ? json.data.products : [];
+            addMessage(answer, "ai");
+            if (json.data && Array.isArray(json.data.suggestions)) {
+                renderSuggestions(json.data.suggestions);
+            }
+            if (prods.length > 0) {
+                renderProductsInChat(prods);
+            }
+        } catch (e) {
+            removeTypingIndicator();
+            addMessage("网络异常，请稍后再试", "ai");
+        }
+    }
+
+    function renderSuggestions(list) {
+        const container = document.getElementById("suggestion-chips");
+        if (!container) {
+            return;
+        }
+        container.innerHTML = "";
+        const label = document.createElement("span");
+        label.style.fontSize = "0.75rem";
+        label.style.color = "var(--text-secondary)";
+        label.style.whiteSpace = "nowrap";
+        label.textContent = "猜你想问：";
+        container.appendChild(label);
+
+        list.forEach(text => {
+            const btn = document.createElement("button");
+            btn.textContent = text;
+            btn.addEventListener("click", () => fillInput(text));
+            container.appendChild(btn);
+        });
+    }
+
+    function escapeHtml(text) {
+        return String(text)
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    function trimNormalSpaces(text) {
+        return String(text || "").replace(/^[ \t]+|[ \t]+$/g, "");
+    }
+
+    function formatAiTextToHtml(rawText) {
+        const origin = String(rawText || "").trim();
+        if (!origin) {
+            return "";
+        }
+
+        let text = origin.replaceAll("\r\n", "\n");
+        text = text.replace(/([^\n])(\d+)\.\s+/g, "$1\n$2. ");
+        text = text.replaceAll("其他选项", "\n\n其他选项");
+        text = text.replaceAll("希望这些建议", "\n\n希望这些建议");
+
+        const paragraphs = text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+        const htmlParts = [];
+
+        paragraphs.forEach(p => {
+            const listStartMatch = /(?:^|\n)(\d+)\.\s+/.exec(p);
+            if (listStartMatch) {
+                const listIndex = listStartMatch.index + (listStartMatch[0].startsWith("\n") ? 1 : 0);
+                const before = p.slice(0, listIndex).trim();
+                if (before) {
+                    const beforeHtml = escapeHtml(before).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replaceAll("\n", "<br>");
+                    htmlParts.push("<p>" + beforeHtml + "</p>");
+                }
+
+                const listText = p.slice(listIndex).trim();
+                const parts = listText.split(/(?:^|\n)(\d+)\.\s+/).filter(x => x !== undefined);
+                const items = [];
+                for (let i = 1; i < parts.length; i += 2) {
+                    const itemText = trimNormalSpaces(parts[i + 1] || "");
+                    if (itemText) {
+                        items.push(itemText.replaceAll("\n", " "));
+                    }
+                }
+
+                const liHtml = items.map(rawItemText => {
+                    const itemText = rawItemText.replace(/^\d+\.\s+/, "");
+                    const parts = itemText.split(/\s-\s/).map(x => trimNormalSpaces(x)).filter(Boolean);
+                    const main = escapeHtml(parts[0] || "").replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+                    const attrs = parts.slice(1).map(x => escapeHtml(x).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>"));
+                    if (attrs.length === 0) {
+                        return "<li>" + main + "</li>";
+                    }
+                    return "<li><div class=\"ai-item-main\">" + main + "</div><ul class=\"ai-attrs\">" + attrs.map(a => "<li>" + a + "</li>").join("") + "</ul></li>";
+                }).join("");
+
+                htmlParts.push("<ol class=\"ai-ol\">" + liHtml + "</ol>");
+                return;
+            }
+
+            const safe = escapeHtml(p).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>").replaceAll("\n", "<br>");
+            htmlParts.push("<p>" + safe + "</p>");
+        });
+
+        return htmlParts.join("");
     }
 
     function addMessage(text, type) {
@@ -216,7 +355,67 @@
         avatar.innerHTML = type === "ai" ? '<i class="fa-solid fa-robot"></i>' : '<i class="fa-solid fa-user"></i>';
         const content = document.createElement("div");
         content.className = "message-content";
-        content.innerHTML = text;
+        if (type === "ai") {
+            content.innerHTML = formatAiTextToHtml(text);
+        } else {
+            content.textContent = String(text || "");
+        }
+        message.appendChild(avatar);
+        message.appendChild(content);
+        container.appendChild(message);
+        container.scrollTop = container.scrollHeight;
+    }
+
+    function renderProductsInChat(list) {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        const message = document.createElement("div");
+        message.className = "message ai";
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
+        const cards = document.createElement("div");
+        cards.className = "rec-card-in-chat";
+        list.forEach(item => {
+            const card = document.createElement("div");
+            card.className = "mini-card";
+            const img = document.createElement("img");
+            img.src = item.coverUrl || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80";
+            const title = document.createElement("h5");
+            title.textContent = item.title || "精选商品";
+            const price = document.createElement("div");
+            price.className = "price";
+            price.textContent = item.price ? ("¥" + item.price) : "¥";
+            const meta = document.createElement("div");
+            meta.className = "mini-meta";
+            const specLine = document.createElement("div");
+            specLine.className = "mini-meta-line";
+            specLine.textContent = "规格：" + (item.spec ? item.spec : "—");
+            const salesLine = document.createElement("div");
+            salesLine.className = "mini-meta-line";
+            if (typeof item.saleCount === "number") {
+                salesLine.textContent = "销量：" + item.saleCount + "+";
+            } else {
+                salesLine.textContent = "销量：—";
+            }
+            meta.appendChild(specLine);
+            meta.appendChild(salesLine);
+            const btn = document.createElement("button");
+            btn.className = "btn-add-cart";
+            btn.textContent = "加入购物车";
+            btn.addEventListener("click", () => {});
+            card.appendChild(img);
+            card.appendChild(title);
+            card.appendChild(price);
+            card.appendChild(meta);
+            card.appendChild(btn);
+            cards.appendChild(card);
+        });
+        content.appendChild(cards);
         message.appendChild(avatar);
         message.appendChild(content);
         container.appendChild(message);
@@ -253,43 +452,7 @@
         }
     }
 
-    function generateAIResponse(text) {
-        const lower = text.toLowerCase();
-        if (lower.includes("耳机")) {
-            return buildProductResponse("为您推荐以下几款热门耳机：");
-        }
-        if (lower.includes("键盘")) {
-            return "针对机械键盘，我建议优先选择热插拔轴体、PBT 键帽且支持多设备连接的型号，这样在手感和实用性上更均衡。";
-        }
-        if (lower.includes("礼物")) {
-            return "送礼建议优先选择兼具品质感和实用性的产品，例如智能穿戴设备、护肤礼盒或家用小电器，我也可以根据对方的职业和兴趣帮你精细筛选。";
-        }
-        return "我已经根据你的描述分析完成，可以继续补充预算、品牌偏好或使用场景，我会为你进一步精准筛选。";
-    }
-
-    function buildProductResponse(prefix) {
-        let html = prefix + "<div class='rec-card-in-chat'>";
-        products.forEach(p => {
-            html += `
-                <div class="mini-card" onclick="window.location.href='/recommendations'">
-                    <img src="${p.image}" alt="${p.name}">
-                    <h5>${p.name}</h5>
-                    <div class="price">${p.price}</div>
-                    <button class="btn-add-cart" onclick="event.stopPropagation(); addToCart(${p.id});">
-                        <i class="fa-solid fa-cart-plus"></i> 加入购物车
-                    </button>
-                </div>
-            `;
-        });
-        html += "</div>";
-        return html;
-    }
-
-    function addToCart(id) {
-        alert("商品已加入购物车（示例交互，未真实下单）");
-    }
-
-    document.addEventListener("DOMContentLoaded", () => {
+    document.addEventListener("DOMContentLoaded", async () => {
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {
@@ -298,6 +461,7 @@
                 }
             });
         }
+        await ensureSession();
     });
 </script>
 </body>

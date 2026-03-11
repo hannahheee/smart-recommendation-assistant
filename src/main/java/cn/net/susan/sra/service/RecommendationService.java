@@ -21,6 +21,8 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 商品推荐服务
@@ -39,6 +41,7 @@ public class RecommendationService {
 
     private static final String DAILY_PICKS_CACHE_KEY = "rec:daily_picks";
     private static final String PERSONALIZED_CACHE_PREFIX = "rec:personalized:";
+    private static final Pattern MODEL_LINE_PATTERN = Pattern.compile("(?m)^型号:\\s*(.+?)\\s*$");
 
     /**
      * 获取每日精选（优先读缓存）
@@ -248,6 +251,7 @@ public class RecommendationService {
                         "productId": "商品ID (必须严格使用商品信息库中的ID)",
                         "title": "商品名称",
                         "reason": "推荐理由 (解释为什么该商品适合用户需求)",
+                        "spec": "规格 (例如：i5/16G/512G、87键红轴、500ml等，尽量简短)",
                         "price": 价格数值,
                         "inStock": true/false (根据库存情况判断)
                     \\}
@@ -279,6 +283,48 @@ public class RecommendationService {
                                 Object coverUrlObj = doc.getMetadata().get("coverUrl");
                                 if (coverUrlObj != null && !coverUrlObj.toString().trim().isEmpty()) {
                                     item.setCoverUrl(coverUrlObj.toString());
+                                }
+                            }
+                            if (item.getPrice() == null && doc.getMetadata().containsKey("price")) {
+                                Object priceObj = doc.getMetadata().get("price");
+                                if (priceObj instanceof Number) {
+                                    item.setPrice(BigDecimal.valueOf(((Number) priceObj).doubleValue()));
+                                }
+                            }
+                            if (item.getSpec() == null || item.getSpec().trim().isEmpty()) {
+                                String spec = null;
+                                if (doc.getMetadata().containsKey("spec")) {
+                                    Object specObj = doc.getMetadata().get("spec");
+                                    if (specObj != null && !specObj.toString().trim().isEmpty()) {
+                                        spec = specObj.toString().trim();
+                                    }
+                                }
+                                if ((spec == null || spec.isEmpty()) && doc.getMetadata().containsKey("model")) {
+                                    Object modelObj = doc.getMetadata().get("model");
+                                    if (modelObj != null && !modelObj.toString().trim().isEmpty()) {
+                                        spec = modelObj.toString().trim();
+                                    }
+                                }
+                                if (spec == null || spec.isEmpty()) {
+                                    String docText = doc.getText();
+                                    if (docText != null) {
+                                        Matcher m = MODEL_LINE_PATTERN.matcher(docText);
+                                        if (m.find()) {
+                                            String value = m.group(1) != null ? m.group(1).trim() : "";
+                                            if (!value.isEmpty()) {
+                                                spec = value;
+                                            }
+                                        }
+                                    }
+                                }
+                                if (spec != null && !spec.isEmpty()) {
+                                    item.setSpec(spec);
+                                }
+                            }
+                            if (doc.getMetadata().containsKey("brand")) {
+                                Object brandObj = doc.getMetadata().get("brand");
+                                if (brandObj != null && !brandObj.toString().trim().isEmpty()) {
+                                    item.setBrand(brandObj.toString());
                                 }
                             }
                             if (doc.getMetadata().containsKey("saleCount")) {

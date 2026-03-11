@@ -1,11 +1,18 @@
 package cn.net.susan.sra.web;
 
-import cn.net.susan.sra.domain.ChatRequest;
+import cn.net.susan.sra.domain.ChatSession;
+import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
+import cn.net.susan.sra.domain.RecommendationResponse;
+import cn.net.susan.sra.domain.SendMessageRequest;
+import cn.net.susan.sra.service.ChatSessionService;
 import cn.net.susan.sra.service.RecommendationService;
+import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.math.BigDecimal;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -14,6 +21,8 @@ import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -35,26 +44,96 @@ class AssistantControllerTest {
     private RecommendationService recommendationService;
 
     @Test
+    void should_create_session_when_request_valid() throws Exception {
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.createSession()).thenReturn(session);
+
+        mockMvc.perform(post("/api/assistant/sessions"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.sessionId").value("sid-123"));
+    }
+
+    @Test
     void should_return_answer_when_chat_with_message() throws Exception {
-        ChatRequest request = new ChatRequest();
-        request.setMessage("帮我推荐一款键盘");
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
         Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("推荐 Keychron K2 Pro");
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setMessage("帮我推荐一款键盘");
 
         mockMvc.perform(post("/api/assistant/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.answer").value("推荐 Keychron K2 Pro"));
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.answer").value("推荐 Keychron K2 Pro"))
+                .andExpect(jsonPath("$.data.suggestions").isArray());
+    }
+
+    @Test
+    void should_return_answer_including_products_when_recommendations_present() throws Exception {
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
+        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("原始回答");
+
+        ProductRecommendationItem huawei = new ProductRecommendationItem();
+        huawei.setProductId("1");
+        huawei.setTitle("华为笔记本");
+        huawei.setBrand("华为");
+        huawei.setSpec("i5/16G/512G");
+        huawei.setPrice(new BigDecimal("3999"));
+
+        RecommendationResponse recommendationResponse = new RecommendationResponse(List.of(huawei));
+        Mockito.when(recommendationService.recommend(Mockito.any())).thenReturn(recommendationResponse);
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setMessage("推荐几款适合程序员的笔记本电脑");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.answer").value(containsString("华为笔记本")))
+                .andExpect(jsonPath("$.data.answer").value(not(containsString("推荐商品："))))
+                .andExpect(jsonPath("$.data.products").isArray())
+                .andExpect(jsonPath("$.data.products[0].title").value("华为笔记本"));
     }
 
     @Test
     void should_return_400_when_chat_without_message() throws Exception {
-        ChatRequest request = new ChatRequest();
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
 
         mockMvc.perform(post("/api/assistant/chat")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void should_return_404_when_session_not_found() throws Exception {
+        Mockito.when(chatSessionService.findSession("sid-404")).thenReturn(Optional.empty());
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-404");
+        request.setMessage("你好");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("SESSION_NOT_FOUND"));
     }
 
     @Test
@@ -70,7 +149,8 @@ class AssistantControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isArray());
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items").isArray());
     }
 
     @Test
@@ -80,7 +160,8 @@ class AssistantControllerTest {
 
         mockMvc.perform(get("/api/assistant/recommendations/daily-picks"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isArray());
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items").isArray());
     }
 
     @Test
@@ -91,7 +172,13 @@ class AssistantControllerTest {
         mockMvc.perform(get("/api/assistant/recommendations/personalized")
                         .param("userId", "1"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.items").isArray());
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.items").isArray());
     }
-}
 
+    @MockBean
+    private ChatSessionService chatSessionService;
+
+    @MockBean
+    private RateLimiterService rateLimiterService;
+}

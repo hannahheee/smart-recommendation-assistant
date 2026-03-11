@@ -117,6 +117,8 @@ class RecommendationServiceTest {
         Document doc1 = new Document("id1", "Product 1 Text", Map.of(
             "id", 1001L,
             "coverUrl", "http://example.com/img.jpg",
+            "spec", "i5/16G/512G",
+            "brand", "华为",
             "saleCount", 500
         ));
         
@@ -142,7 +144,34 @@ class RecommendationServiceTest {
         ProductRecommendationItem resultItem = response.getItems().get(0);
         assertEquals("1001", resultItem.getProductId());
         assertEquals("http://example.com/img.jpg", resultItem.getCoverUrl());
+        assertEquals("i5/16G/512G", resultItem.getSpec());
         assertEquals(500, resultItem.getSaleCount());
+        assertEquals("华为", resultItem.getBrand());
+    }
+
+    @Test
+    void recommendDailyPicks_shouldUseModelAsSpec_whenSpecMissing() {
+        Document doc1 = new Document("id1", "商品名称: X\n型号: i7/16G/1T\n描述: test", Map.of(
+                "id", 1001L,
+                "model", "i7/16G/1T"
+        ));
+
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1));
+        when(chatClientBuilder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+
+        ProductRecommendationItem item = new ProductRecommendationItem();
+        item.setProductId("1001");
+        item.setTitle("Product 1");
+        item.setSpec("");
+        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+
+        RecommendationResponse response = recommendationService.recommendDailyPicks();
+
+        assertEquals(1, response.getItems().size());
+        assertEquals("i7/16G/1T", response.getItems().get(0).getSpec());
     }
 
     @Test
