@@ -2,7 +2,6 @@ package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.service.ProductIngestionService;
 import lombok.RequiredArgsConstructor;
-import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,8 +24,8 @@ public class AdminController {
      * @return 响应状态
      */
     @PostMapping("/ingest")
-    public ResponseEntity<String> ingest() {
+    public String ingest() {
         productIngestionService.ingestProducts();
-        return ResponseEntity.ok("Ingestion started");
+        return "Ingestion started";
     }
 }

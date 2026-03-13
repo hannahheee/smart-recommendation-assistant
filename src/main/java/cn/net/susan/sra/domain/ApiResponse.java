@@ -1,9 +1,30 @@
 package cn.net.susan.sra.domain;
 
+/**
+ * 统一接口响应包装
+ * 用于标准化 success/code/message/data 四元组结构
+ *
+ * @param <T> 响应数据类型
+ */
 public class ApiResponse<T> {
+    /**
+     * 是否成功
+     */
     private boolean success;
+
+    /**
+     * 错误码或业务码
+     */
     private String code;
+
+    /**
+     * 提示信息
+     */
     private String message;
+
+    /**
+     * 响应数据
+     */
     private T data;
 
     public static <T> ApiResponse<T> ok(T data) {
@@ -56,4 +77,3 @@ public class ApiResponse<T> {
         this.data = data;
     }
 }
-

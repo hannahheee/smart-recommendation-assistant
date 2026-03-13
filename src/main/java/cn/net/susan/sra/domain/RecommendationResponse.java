@@ -2,8 +2,15 @@ package cn.net.susan.sra.domain;
 
 import java.util.List;
 
+/**
+ * 推荐响应
+ * 返回推荐的商品列表
+ */
 public class RecommendationResponse {
 
+    /**
+     * 推荐结果列表
+     */
     private List<ProductRecommendationItem> items;
 
     public RecommendationResponse() {
@@ -21,4 +28,3 @@ public class RecommendationResponse {
         this.items = items;
     }
 }
-

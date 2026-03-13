@@ -291,6 +291,17 @@ public class RecommendationService {
                                     item.setPrice(BigDecimal.valueOf(((Number) priceObj).doubleValue()));
                                 }
                             }
+                            Integer remainQuantity = null;
+                            if (doc.getMetadata().containsKey("remainQuantity")) {
+                                Object remainQuantityObj = doc.getMetadata().get("remainQuantity");
+                                if (remainQuantityObj instanceof Number) {
+                                    remainQuantity = ((Number) remainQuantityObj).intValue();
+                                }
+                            }
+                            if (remainQuantity != null) {
+                                item.setRemainQuantity(remainQuantity);
+                                item.setInStock(remainQuantity > 0);
+                            }
                             if (item.getSpec() == null || item.getSpec().trim().isEmpty()) {
                                 String spec = null;
                                 if (doc.getMetadata().containsKey("spec")) {

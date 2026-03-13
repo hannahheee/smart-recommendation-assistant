@@ -119,7 +119,8 @@ class RecommendationServiceTest {
             "coverUrl", "http://example.com/img.jpg",
             "spec", "i5/16G/512G",
             "brand", "华为",
-            "saleCount", 500
+            "saleCount", 500,
+            "remainQuantity", 7
         ));
         
         when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1));
@@ -147,6 +148,8 @@ class RecommendationServiceTest {
         assertEquals("i5/16G/512G", resultItem.getSpec());
         assertEquals(500, resultItem.getSaleCount());
         assertEquals("华为", resultItem.getBrand());
+        assertEquals(7, resultItem.getRemainQuantity());
+        assertTrue(resultItem.isInStock());
     }
 
     @Test

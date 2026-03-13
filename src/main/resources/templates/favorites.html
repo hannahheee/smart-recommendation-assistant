@@ -3,9 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; }
+        body { display: flex; min-height: 100vh; overflow: hidden; background-color: #F3F4F6; color: #111827; }
+        .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
+        .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+        .content-area { flex: 1; }
+    </style>
     <title>码上优选 - 我的收藏</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=2)}">
+    <script th:inline="javascript">
+        window.__SRA_GATEWAY_BASE__ = /*[[${gatewayBaseUrl}]]*/ "";
+    </script>
 </head>
 <body>
 <div class="sidebar">
@@ -57,10 +67,10 @@
         </li>
     </ul>
     <div class="user-profile" style="cursor: pointer;">
-        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <img id="sidebarUserAvatar" src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
         <div class="user-info">
-            <h4>Alex Johnson</h4>
-            <p>超级会员</p>
+            <h4 id="sidebarUserName">加载中...</h4>
+            <p id="sidebarUserTag">—</p>
         </div>
         <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
     </div>
@@ -79,6 +89,7 @@
             </button>
             <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
                 <i class="fa-solid fa-cart-shopping"></i>
+                <span class="badge" id="headerCartBadge" style="display: none;">0</span>
             </button>
         </div>
     </header>
@@ -130,7 +141,293 @@
 </div>
 
 <script>
+    const gatewayBase = ((window.__SRA_GATEWAY_BASE__ || "http://localhost:8020")
+        .replace(":8080", ":8020")
+        .replace(/\/+$/, ""));
+    const defaultAvatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80";
+    let sidebarUserLoaded = false;
+
+    function buildGatewayUrl(path) {
+        const p = path.startsWith("/") ? path : ("/" + path);
+        return `${gatewayBase}${p}`;
+    }
+
+    async function readJsonOrEmpty(resp) {
+        const text = await resp.text();
+        if (!text || !text.trim()) {
+            return { ok: resp.ok, json: null, empty: true };
+        }
+        try {
+            return { ok: resp.ok, json: JSON.parse(text), empty: false };
+        } catch (e) {
+            return { ok: resp.ok, json: null, empty: false };
+        }
+    }
+
+    function isSuccessResponse(json) {
+        if (!json) {
+            return false;
+        }
+        if (typeof json.success === "boolean") {
+            return json.success;
+        }
+        const code = json.code;
+        return code === 0 || code === "0" || code === 200 || code === "200";
+    }
+
+    function unwrapData(json) {
+        if (!json) {
+            return null;
+        }
+        if (json.data !== undefined) {
+            return json.data;
+        }
+        if (json.result !== undefined) {
+            return json.result;
+        }
+        return json;
+    }
+
+    function pickFirstString(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return "";
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "string" && v.trim()) {
+                return v.trim();
+            }
+        }
+        return "";
+    }
+
+    function pickFirstBoolean(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "boolean") {
+                return v;
+            }
+            if (typeof v === "number") {
+                return v !== 0;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const s = v.trim().toLowerCase();
+                if (s === "true" || s === "yes" || s === "y" || s === "1") {
+                    return true;
+                }
+                if (s === "false" || s === "no" || s === "n" || s === "0") {
+                    return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    function pickFirstNumber(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "number" && Number.isFinite(v)) {
+                return v;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const n = Number(v.trim());
+                if (Number.isFinite(n)) {
+                    return n;
+                }
+            }
+        }
+        return null;
+    }
+
+    function readCookieValue(name) {
+        const raw = document.cookie || "";
+        if (!raw) {
+            return "";
+        }
+        const items = raw.split(";");
+        for (const item of items) {
+            const part = item.trim();
+            if (!part) {
+                continue;
+            }
+            const idx = part.indexOf("=");
+            if (idx <= 0) {
+                continue;
+            }
+            const k = part.slice(0, idx).trim();
+            if (k !== name) {
+                continue;
+            }
+            return decodeURIComponent(part.slice(idx + 1).trim());
+        }
+        return "";
+    }
+
+    function buildAuthHeaders() {
+        const token = readCookieValue("SRA_TOKEN");
+        if (!token) {
+            return {};
+        }
+        if (token.startsWith("Bearer ")) {
+            return { "Authorization": token };
+        }
+        return { "Authorization": `Bearer ${token}` };
+    }
+
+    async function fetchSidebarUserProfile() {
+        const candidates = [
+            "/api/auth/v1/web/user/getUserDetail",
+            "/api/auth/v1/web/user/info"
+        ];
+        for (const path of candidates) {
+            try {
+                const resp = await fetch(buildGatewayUrl(path), { method: "GET", credentials: "include", headers: buildAuthHeaders() });
+                if (!resp.ok) {
+                    continue;
+                }
+                const { json, empty } = await readJsonOrEmpty(resp);
+                if (empty) {
+                    continue;
+                }
+                if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                    continue;
+                }
+                const data = unwrapData(json);
+                const userId = pickFirstNumber(data, ["userId", "id", "uid"]);
+                const name = pickFirstString(data, ["nickName", "nickname", "userName", "username", "name", "realName"]);
+                const avatar = pickFirstString(data, ["avatar", "avatarUrl", "headImg", "headImage", "photo", "pic"]);
+                const tag = pickFirstString(data, ["vipName", "levelName", "memberLevelName", "memberLevel", "roleName"]);
+                const isVip = pickFirstBoolean(data, ["isVip", "vip", "vipUser", "memberVip", "vipFlag"]);
+                if (userId !== null || name || avatar || tag || isVip !== null) {
+                    return { userId, name, avatar, tag, isVip };
+                }
+            } catch (e) {
+            }
+        }
+        return null;
+    }
+
+    function updateHeaderCartBadge(quantityTotal) {
+        const el = document.getElementById("headerCartBadge");
+        if (!el) {
+            return;
+        }
+        const q = Number(quantityTotal);
+        if (!Number.isFinite(q) || q <= 0) {
+            el.style.display = "none";
+            el.textContent = "0";
+            return;
+        }
+        el.style.display = "";
+        el.textContent = String(q);
+    }
+
+    function flattenCartItems(cart) {
+        const groups = cart && Array.isArray(cart.couponGroupProductWebEntityList) ? cart.couponGroupProductWebEntityList : [];
+        const items = [];
+        groups.forEach(g => {
+            const list = g && Array.isArray(g.shoppingCartList) ? g.shoppingCartList : [];
+            list.forEach(x => {
+                if (x) {
+                    items.push(x);
+                }
+            });
+        });
+        return items;
+    }
+
+    function calcCartQuantityTotalFromCart(cart) {
+        const items = flattenCartItems(cart);
+        let sum = 0;
+        items.forEach(it => {
+            const q = it && it.quantity != null ? Number(it.quantity) : 0;
+            if (Number.isFinite(q) && q > 0) {
+                sum += q;
+            }
+        });
+        return sum;
+    }
+
+    async function loadHeaderCartBadge(userId) {
+        if (userId == null) {
+            updateHeaderCartBadge(0);
+            return;
+        }
+        try {
+            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+                method: "GET",
+                headers: {
+                    ...buildAuthHeaders()
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                updateHeaderCartBadge(0);
+                return;
+            }
+            const data = unwrapData(json);
+            updateHeaderCartBadge(calcCartQuantityTotalFromCart(data));
+        } catch (e) {
+            updateHeaderCartBadge(0);
+        }
+    }
+
+    function applySidebarUserProfile(profile) {
+        const avatarEl = document.getElementById("sidebarUserAvatar");
+        const nameEl = document.getElementById("sidebarUserName");
+        const tagEl = document.getElementById("sidebarUserTag");
+        if (!avatarEl || !nameEl) {
+            return;
+        }
+        if (!profile) {
+            avatarEl.src = defaultAvatarUrl;
+            nameEl.textContent = "点击登录";
+            if (tagEl) {
+                tagEl.textContent = "未登录";
+            }
+            sidebarUserLoaded = false;
+            return;
+        }
+        if (profile.avatar) {
+            avatarEl.src = profile.avatar;
+        }
+        nameEl.textContent = profile.name || "已登录用户";
+        if (tagEl) {
+            if (profile.isVip === false) {
+                tagEl.textContent = "普通会员";
+            } else if (profile.isVip === true) {
+                tagEl.textContent = profile.tag || "VIP会员";
+            } else {
+                tagEl.textContent = profile.tag || "普通会员";
+            }
+        }
+        sidebarUserLoaded = true;
+    }
+
+    async function initSidebarUserProfile() {
+        applySidebarUserProfile(null);
+        const profile = await fetchSidebarUserProfile();
+        applySidebarUserProfile(profile);
+        await loadHeaderCartBadge(profile && profile.userId != null ? profile.userId : null);
+        const container = document.querySelector(".user-profile");
+        if (container) {
+            container.addEventListener("click", () => {
+                if (!sidebarUserLoaded) {
+                    window.location.href = "/login";
+                }
+            });
+        }
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
+        initSidebarUserProfile();
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {

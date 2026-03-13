@@ -29,7 +29,8 @@ public class ProductTools {
     public Integer getProductStock(Long productId) {
         List<ProductDTO> products = mallProductClient.findByIds(List.of(productId));
         if (products != null && !products.isEmpty()) {
-            return products.get(0).getStock();
+            Integer remainQuantity = products.get(0).getRemainQuantity();
+            return remainQuantity != null ? remainQuantity : 0;
         }
         return 0;
     }

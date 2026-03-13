@@ -1,5 +1,6 @@
 package cn.net.susan.sra;
 
+import cn.net.susan.sra.client.config.FeignClientLoggingConfig;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.cloud.client.discovery.EnableDiscoveryClient;
@@ -7,7 +8,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
 @SpringBootApplication
-@EnableFeignClients(basePackages = {"cn.net.susan"})
+@EnableFeignClients(basePackages = {"cn.net.susan"}, defaultConfiguration = FeignClientLoggingConfig.class)
 @EnableDiscoveryClient
 @EnableScheduling
 public class SmartRecommendationAssistantApplication {
@@ -16,4 +17,3 @@ public class SmartRecommendationAssistantApplication {
         SpringApplication.run(SmartRecommendationAssistantApplication.class, args);
     }
 }
-

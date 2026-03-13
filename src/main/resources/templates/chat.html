@@ -3,9 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; }
+        body { display: flex; min-height: 100vh; overflow: hidden; background-color: #F3F4F6; color: #111827; }
+        .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
+        .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+        .content-area { flex: 1; }
+    </style>
     <title>码上优选 - AI 导购对话</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=2)}">
+    <script th:inline="javascript">
+        window.__SRA_GATEWAY_BASE__ = /*[[${gatewayBaseUrl}]]*/ "";
+    </script>
 </head>
 <body>
 <div class="sidebar">
@@ -57,10 +67,10 @@
         </li>
     </ul>
     <div class="user-profile" style="cursor: pointer;">
-        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <img id="sidebarUserAvatar" src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
         <div class="user-info">
-            <h4>Alex Johnson</h4>
-            <p>超级会员</p>
+            <h4 id="sidebarUserName">加载中...</h4>
+            <p id="sidebarUserTag">—</p>
         </div>
         <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
     </div>
@@ -79,6 +89,7 @@
             </button>
             <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
                 <i class="fa-solid fa-cart-shopping"></i>
+                <span class="badge" id="headerCartBadge" style="display: none;">0</span>
             </button>
         </div>
     </header>
@@ -134,6 +145,371 @@
 </div>
 
 <script>
+    const gatewayBase = ((window.__SRA_GATEWAY_BASE__ || "http://localhost:8020")
+        .replace(":8080", ":8020")
+        .replace(/\/+$/, ""));
+    const defaultAvatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80";
+    let sidebarUserLoaded = false;
+    let currentChatUserAvatarUrl = defaultAvatarUrl;
+    const chatHistoryStorageKey = "SRA_CHAT_HISTORY_V1";
+    const chatSessionStorageKey = "SRA_CHAT_SESSION_ID_V1";
+    const chatHistoryMaxSize = 200;
+    let chatHistory = [];
+
+    function buildGatewayUrl(path) {
+        const p = path.startsWith("/") ? path : ("/" + path);
+        return `${gatewayBase}${p}`;
+    }
+
+    function loadChatHistoryFromStorage() {
+        try {
+            const raw = localStorage.getItem(chatHistoryStorageKey);
+            if (!raw) {
+                return [];
+            }
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function saveChatHistoryToStorage() {
+        try {
+            localStorage.setItem(chatHistoryStorageKey, JSON.stringify(chatHistory.slice(-chatHistoryMaxSize)));
+        } catch (e) {
+        }
+    }
+
+    function pushChatHistory(entry) {
+        if (!entry) {
+            return;
+        }
+        chatHistory.push(entry);
+        if (chatHistory.length > chatHistoryMaxSize) {
+            chatHistory = chatHistory.slice(-chatHistoryMaxSize);
+        }
+        saveChatHistoryToStorage();
+    }
+
+    function restoreChatFromHistory() {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        chatHistory = loadChatHistoryFromStorage();
+        container.innerHTML = "";
+        if (!chatHistory.length) {
+            addMessage("您好！我是您的专属导购员小马。您可以直接告诉我您的需求，例如：\n“我想买个送给程序员男朋友的礼物，预算5000元”\n“推荐几款适合程序员的笔记本电脑”\n我会为您精准推荐全网最适合的商品。", "ai");
+            return;
+        }
+        chatHistory.forEach(entry => {
+            if (!entry || typeof entry !== "object") {
+                return;
+            }
+            if (entry.kind === "text" && (entry.role === "ai" || entry.role === "user")) {
+                addMessage(entry.text, entry.role, { persist: false });
+                return;
+            }
+            if (entry.kind === "products") {
+                renderProductsInChat(Array.isArray(entry.products) ? entry.products : [], { persist: false });
+                return;
+            }
+            if (entry.kind === "cart") {
+                renderCartInChat(entry.cart, { persist: false });
+            }
+        });
+        container.scrollTop = container.scrollHeight;
+    }
+
+    async function readJsonOrEmpty(resp) {
+        const text = await resp.text();
+        if (!text || !text.trim()) {
+            return { ok: resp.ok, json: null, empty: true };
+        }
+        try {
+            return { ok: resp.ok, json: JSON.parse(text), empty: false };
+        } catch (e) {
+            return { ok: resp.ok, json: null, empty: false };
+        }
+    }
+
+    function isSuccessResponse(json) {
+        if (!json) {
+            return false;
+        }
+        if (typeof json.success === "boolean") {
+            return json.success;
+        }
+        const code = json.code;
+        return code === 0 || code === "0" || code === 200 || code === "200";
+    }
+
+    function unwrapData(json) {
+        if (!json) {
+            return null;
+        }
+        if (json.data !== undefined) {
+            return json.data;
+        }
+        if (json.result !== undefined) {
+            return json.result;
+        }
+        return json;
+    }
+
+    function pickFirstString(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return "";
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "string" && v.trim()) {
+                return v.trim();
+            }
+        }
+        return "";
+    }
+
+    function pickFirstBoolean(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "boolean") {
+                return v;
+            }
+            if (typeof v === "number") {
+                return v !== 0;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const s = v.trim().toLowerCase();
+                if (s === "true" || s === "yes" || s === "y" || s === "1") {
+                    return true;
+                }
+                if (s === "false" || s === "no" || s === "n" || s === "0") {
+                    return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    function pickFirstNumber(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "number" && Number.isFinite(v)) {
+                return v;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const n = Number(v.trim());
+                if (Number.isFinite(n)) {
+                    return n;
+                }
+            }
+        }
+        return null;
+    }
+
+    function readCookieValue(name) {
+        const raw = document.cookie || "";
+        if (!raw) {
+            return "";
+        }
+        const items = raw.split(";");
+        for (const item of items) {
+            const part = item.trim();
+            if (!part) {
+                continue;
+            }
+            const idx = part.indexOf("=");
+            if (idx <= 0) {
+                continue;
+            }
+            const k = part.slice(0, idx).trim();
+            if (k !== name) {
+                continue;
+            }
+            return decodeURIComponent(part.slice(idx + 1).trim());
+        }
+        return "";
+    }
+
+    function buildAuthHeaders() {
+        const token = readCookieValue("SRA_TOKEN");
+        if (!token) {
+            return {};
+        }
+        if (token.startsWith("Bearer ")) {
+            return { "Authorization": token };
+        }
+        return { "Authorization": `Bearer ${token}` };
+    }
+
+    async function fetchSidebarUserProfile() {
+        const candidates = [
+            "/api/auth/v1/web/user/getUserDetail",
+            "/api/auth/v1/web/user/info"
+        ];
+        for (const path of candidates) {
+            try {
+                const resp = await fetch(buildGatewayUrl(path), { method: "GET", credentials: "include", headers: buildAuthHeaders() });
+                if (!resp.ok) {
+                    continue;
+                }
+                const { json, empty } = await readJsonOrEmpty(resp);
+                if (empty) {
+                    continue;
+                }
+                if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                    continue;
+                }
+                const data = unwrapData(json);
+                const userId = pickFirstNumber(data, ["userId", "id", "uid"]);
+                const name = pickFirstString(data, ["nickName", "nickname", "userName", "username", "name", "realName"]);
+                const avatar = pickFirstString(data, ["avatar", "avatarUrl", "headImg", "headImage", "photo", "pic"]);
+                const tag = pickFirstString(data, ["vipName", "levelName", "memberLevelName", "memberLevel", "roleName"]);
+                const isVip = pickFirstBoolean(data, ["isVip", "vip", "vipUser", "memberVip", "vipFlag"]);
+                if (userId !== null || name || avatar || tag || isVip !== null) {
+                    return { userId, name, avatar, tag, isVip };
+                }
+            } catch (e) {
+            }
+        }
+        return null;
+    }
+
+    function updateHeaderCartBadge(quantityTotal) {
+        const el = document.getElementById("headerCartBadge");
+        if (!el) {
+            return;
+        }
+        const q = Number(quantityTotal);
+        if (!Number.isFinite(q) || q <= 0) {
+            el.style.display = "none";
+            el.textContent = "0";
+            return;
+        }
+        el.style.display = "";
+        el.textContent = String(q);
+    }
+
+    function calcCartQuantityTotalFromCart(cart) {
+        const items = flattenCartItems(cart);
+        let sum = 0;
+        items.forEach(it => {
+            const q = it && it.quantity != null ? Number(it.quantity) : 0;
+            if (Number.isFinite(q) && q > 0) {
+                sum += q;
+            }
+        });
+        return sum;
+    }
+
+    async function loadHeaderCartBadge(userId) {
+        if (userId == null) {
+            updateHeaderCartBadge(0);
+            return;
+        }
+        try {
+            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+                method: "GET",
+                headers: {
+                    ...buildAuthHeaders()
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                updateHeaderCartBadge(0);
+                return;
+            }
+            const data = unwrapData(json);
+            updateHeaderCartBadge(calcCartQuantityTotalFromCart(data));
+        } catch (e) {
+            updateHeaderCartBadge(0);
+        }
+    }
+
+    function applySidebarUserProfile(profile) {
+        const avatarEl = document.getElementById("sidebarUserAvatar");
+        const nameEl = document.getElementById("sidebarUserName");
+        const tagEl = document.getElementById("sidebarUserTag");
+        if (!avatarEl || !nameEl) {
+            return;
+        }
+        if (!profile) {
+            avatarEl.src = defaultAvatarUrl;
+            currentChatUserAvatarUrl = defaultAvatarUrl;
+            nameEl.textContent = "点击登录";
+            if (tagEl) {
+                tagEl.textContent = "未登录";
+            }
+            sidebarUserLoaded = false;
+            syncExistingUserMessageAvatars();
+            return;
+        }
+        if (profile.avatar) {
+            avatarEl.src = profile.avatar;
+        }
+        currentChatUserAvatarUrl = avatarEl.src || defaultAvatarUrl;
+        nameEl.textContent = profile.name || "已登录用户";
+        if (tagEl) {
+            if (profile.isVip === false) {
+                tagEl.textContent = "普通会员";
+            } else if (profile.isVip === true) {
+                tagEl.textContent = profile.tag || "VIP会员";
+            } else {
+                tagEl.textContent = profile.tag || "普通会员";
+            }
+        }
+        sidebarUserLoaded = true;
+        syncExistingUserMessageAvatars();
+    }
+
+    function buildUserAvatarElement() {
+        const img = document.createElement("img");
+        img.className = "avatar";
+        img.alt = "User";
+        img.src = currentChatUserAvatarUrl || defaultAvatarUrl;
+        img.onerror = () => {
+            img.onerror = null;
+            img.src = defaultAvatarUrl;
+        };
+        return img;
+    }
+
+    function syncExistingUserMessageAvatars() {
+        const avatars = document.querySelectorAll(".message.user .message-avatar");
+        avatars.forEach(el => {
+            if (!el) {
+                return;
+            }
+            el.innerHTML = "";
+            el.style.background = "transparent";
+            el.appendChild(buildUserAvatarElement());
+        });
+    }
+
+    async function initSidebarUserProfile() {
+        applySidebarUserProfile(null);
+        const profile = await fetchSidebarUserProfile();
+        applySidebarUserProfile(profile);
+        await loadHeaderCartBadge(profile && profile.userId != null ? profile.userId : null);
+        const container = document.querySelector(".user-profile");
+        if (container) {
+            container.addEventListener("click", () => {
+                if (!sidebarUserLoaded) {
+                    window.location.href = "/login";
+                }
+            });
+        }
+    }
+
     const products = [
         {
             id: 1,
@@ -189,51 +565,46 @@
     }
 
     let chatSessionId = null;
-
-    async function ensureSession() {
-        if (chatSessionId) {
-            return chatSessionId;
-        }
-        const resp = await fetch("/api/assistant/sessions", {
-            method: "POST"
-        });
-        if (!resp.ok) {
-            alert("创建会话失败，请稍后重试");
-            return null;
-        }
-        const data = await resp.json();
-        if (data && data.success && data.data && data.data.sessionId) {
-            chatSessionId = data.data.sessionId;
-            return chatSessionId;
-        }
-        alert("会话创建返回异常");
-        return null;
-    }
-
-    async function sendMessage() {
-        const input = document.getElementById("chat-input");
-        const text = input ? input.value.trim() : "";
-        if (!text) {
+    async function sendMessageFromText(text) {
+        const normalized = String(text || "").trim();
+        if (!normalized) {
             return;
         }
-        const sid = await ensureSession();
-        if (!sid) {
-            return;
-        }
-        addMessage(text, "user");
-        input.value = "";
+        addMessage(normalized, "user");
         addTypingIndicator();
         try {
-            const resp = await fetch("/api/assistant/chat", {
-                method: "POST",
-                headers: {
-                    "Content-Type": "application/json"
-                },
-                body: JSON.stringify({ sessionId: sid, message: text })
-            });
-            const json = await resp.json();
+            let attempt = 0;
+            let resp;
+            let json;
+            while (attempt < 2) {
+                const sid = await ensureSession();
+                if (!sid) {
+                    removeTypingIndicator();
+                    return;
+                }
+                resp = await fetch("/api/assistant/chat", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        ...buildAuthHeaders()
+                    },
+                    credentials: "include",
+                    body: JSON.stringify({ sessionId: sid, message: normalized })
+                });
+                json = await resp.json();
+                if ((!resp.ok || !json.success) && json && json.code === "SESSION_NOT_FOUND") {
+                    chatSessionId = null;
+                    try {
+                        localStorage.removeItem(chatSessionStorageKey);
+                    } catch (e) {
+                    }
+                    attempt += 1;
+                    continue;
+                }
+                break;
+            }
             removeTypingIndicator();
-            if (!resp.ok || !json.success) {
+            if (!resp || !json || !resp.ok || !json.success) {
                 const msg = (json && json.message) ? json.message : "请求失败";
                 addMessage("抱歉，" + msg, "ai");
                 return;
@@ -247,10 +618,51 @@
             if (prods.length > 0) {
                 renderProductsInChat(prods);
             }
+            if (json.data && json.data.cart) {
+                renderCartInChat(json.data.cart);
+            }
         } catch (e) {
             removeTypingIndicator();
             addMessage("网络异常，请稍后再试", "ai");
         }
+    }
+
+    async function ensureSession() {
+        if (chatSessionId) {
+            return chatSessionId;
+        }
+        const resp = await fetch("/api/assistant/sessions", {
+            method: "POST",
+            headers: {
+                ...buildAuthHeaders()
+            },
+            credentials: "include"
+        });
+        if (!resp.ok) {
+            alert("创建会话失败，请稍后重试");
+            return null;
+        }
+        const data = await resp.json();
+        if (data && data.success && data.data && data.data.sessionId) {
+            chatSessionId = data.data.sessionId;
+            try {
+                localStorage.setItem(chatSessionStorageKey, chatSessionId);
+            } catch (e) {
+            }
+            return chatSessionId;
+        }
+        alert("会话创建返回异常");
+        return null;
+    }
+
+    async function sendMessage() {
+        const input = document.getElementById("chat-input");
+        const text = input ? input.value.trim() : "";
+        if (!text) {
+            return;
+        }
+        input.value = "";
+        await sendMessageFromText(text);
     }
 
     function renderSuggestions(list) {
@@ -343,7 +755,7 @@
         return htmlParts.join("");
     }
 
-    function addMessage(text, type) {
+    function addMessage(text, type, options) {
         const container = document.getElementById("chat-messages");
         if (!container) {
             return;
@@ -352,7 +764,12 @@
         message.className = "message " + type;
         const avatar = document.createElement("div");
         avatar.className = "message-avatar";
-        avatar.innerHTML = type === "ai" ? '<i class="fa-solid fa-robot"></i>' : '<i class="fa-solid fa-user"></i>';
+        if (type === "ai") {
+            avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        } else {
+            avatar.style.background = "transparent";
+            avatar.appendChild(buildUserAvatarElement());
+        }
         const content = document.createElement("div");
         content.className = "message-content";
         if (type === "ai") {
@@ -364,9 +781,13 @@
         message.appendChild(content);
         container.appendChild(message);
         container.scrollTop = container.scrollHeight;
+        const shouldPersist = !(options && options.persist === false);
+        if (shouldPersist && (type === "ai" || type === "user")) {
+            pushChatHistory({ kind: "text", role: type, text: String(text || "") });
+        }
     }
 
-    function renderProductsInChat(list) {
+    function renderProductsInChat(list, options) {
         const container = document.getElementById("chat-messages");
         if (!container) {
             return;
@@ -380,7 +801,7 @@
         content.className = "message-content";
         const cards = document.createElement("div");
         cards.className = "rec-card-in-chat";
-        list.forEach(item => {
+        list.forEach((item, index) => {
             const card = document.createElement("div");
             card.className = "mini-card";
             const img = document.createElement("img");
@@ -402,12 +823,35 @@
             } else {
                 salesLine.textContent = "销量：—";
             }
+            const stockLine = document.createElement("div");
+            stockLine.className = "mini-meta-line";
+            if (typeof item.remainQuantity === "number") {
+                stockLine.textContent = "库存：" + item.remainQuantity;
+            } else if (item.inStock === false) {
+                stockLine.textContent = "库存：0";
+            } else {
+                stockLine.textContent = "库存：—";
+            }
             meta.appendChild(specLine);
             meta.appendChild(salesLine);
+            meta.appendChild(stockLine);
             const btn = document.createElement("button");
             btn.className = "btn-add-cart";
             btn.textContent = "加入购物车";
-            btn.addEventListener("click", () => {});
+            btn.addEventListener("click", async () => {
+                const oldText = btn.textContent;
+                btn.disabled = true;
+                btn.textContent = "处理中...";
+                try {
+                    const t = item && item.title ? item.title : "";
+                    await sendMessageFromText("我想买第" + (index + 1) + "个商品 " + t);
+                    btn.textContent = "已处理";
+                } catch (e) {
+                    btn.disabled = false;
+                    btn.textContent = oldText;
+                    addMessage("抱歉，操作失败", "ai");
+                }
+            });
             card.appendChild(img);
             card.appendChild(title);
             card.appendChild(price);
@@ -420,6 +864,111 @@
         message.appendChild(content);
         container.appendChild(message);
         container.scrollTop = container.scrollHeight;
+        const shouldPersist = !(options && options.persist === false);
+        if (shouldPersist) {
+            pushChatHistory({ kind: "products", products: Array.isArray(list) ? list : [] });
+        }
+    }
+
+    function flattenCartItems(cart) {
+        const groups = cart && Array.isArray(cart.couponGroupProductWebEntityList) ? cart.couponGroupProductWebEntityList : [];
+        const items = [];
+        groups.forEach(g => {
+            const list = g && Array.isArray(g.shoppingCartList) ? g.shoppingCartList : [];
+            list.forEach(x => {
+                if (x) {
+                    items.push(x);
+                }
+            });
+        });
+        return items;
+    }
+
+    function renderCartInChat(cart, options) {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        const items = flattenCartItems(cart);
+        const message = document.createElement("div");
+        message.className = "message ai";
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
+
+        const title = document.createElement("div");
+        title.style.fontWeight = "700";
+        title.style.marginBottom = "0.75rem";
+        title.textContent = "购物车列表（" + items.length + "项）";
+
+        const wrap = document.createElement("div");
+        wrap.style.display = "flex";
+        wrap.style.flexDirection = "column";
+        wrap.style.gap = "0.75rem";
+
+        if (items.length === 0) {
+            const empty = document.createElement("div");
+            empty.textContent = "购物车暂无商品";
+            wrap.appendChild(empty);
+        } else {
+            items.forEach(it => {
+                const row = document.createElement("div");
+                row.style.display = "flex";
+                row.style.gap = "0.75rem";
+                row.style.alignItems = "center";
+                row.style.padding = "0.75rem";
+                row.style.border = "1px solid var(--border-color)";
+                row.style.borderRadius = "0.75rem";
+                row.style.background = "#fff";
+
+                const img = document.createElement("img");
+                img.style.width = "54px";
+                img.style.height = "54px";
+                img.style.borderRadius = "10px";
+                img.style.objectFit = "cover";
+                img.src = it.cover || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80";
+
+                const info = document.createElement("div");
+                info.style.flex = "1";
+
+                const name = document.createElement("div");
+                name.style.fontWeight = "700";
+                name.textContent = it.productName || it.productId || "商品";
+
+                const sub = document.createElement("div");
+                sub.style.fontSize = "0.85rem";
+                sub.style.color = "var(--text-secondary)";
+                sub.textContent = "数量：" + (it.quantity != null ? it.quantity : 0) + "  规格：" + (it.model || "—");
+
+                const price = document.createElement("div");
+                price.style.fontWeight = "800";
+                price.style.color = "#EF4444";
+                const p = it.payPrice != null ? it.payPrice : it.price;
+                price.textContent = p != null ? ("¥" + p) : "¥—";
+
+                info.appendChild(name);
+                info.appendChild(sub);
+
+                row.appendChild(img);
+                row.appendChild(info);
+                row.appendChild(price);
+                wrap.appendChild(row);
+            });
+        }
+
+        content.appendChild(title);
+        content.appendChild(wrap);
+        message.appendChild(avatar);
+        message.appendChild(content);
+        container.appendChild(message);
+        container.scrollTop = container.scrollHeight;
+        updateHeaderCartBadge(calcCartQuantityTotalFromCart(cart));
+        const shouldPersist = !(options && options.persist === false);
+        if (shouldPersist) {
+            pushChatHistory({ kind: "cart", cart: cart || null });
+        }
     }
 
     function addTypingIndicator() {
@@ -453,6 +1002,9 @@
     }
 
     document.addEventListener("DOMContentLoaded", async () => {
+        await initSidebarUserProfile();
+        restoreChatFromHistory();
+        syncExistingUserMessageAvatars();
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {
@@ -460,6 +1012,13 @@
                     window.location.href = "/recommendations";
                 }
             });
+        }
+        try {
+            const sid = localStorage.getItem(chatSessionStorageKey);
+            if (sid) {
+                chatSessionId = sid;
+            }
+        } catch (e) {
         }
         await ensureSession();
     });
