@@ -1,0 +1,102 @@
+package cn.net.susan.sra.web;
+
+import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
+import cn.net.susan.sra.domain.BusinessException;
+import cn.net.susan.sra.domain.CartAddRequest;
+import cn.net.susan.sra.domain.CartAddResponse;
+import cn.net.susan.sra.service.CartService;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
+import org.springframework.test.web.servlet.MockMvc;
+
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+@WebMvcTest(controllers = CartController.class)
+class CartControllerTest {
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Autowired
+    private ObjectMapper objectMapper;
+
+    @MockBean
+    private CartService cartService;
+
+    @Test
+    void addToCart_shouldReturnOk_whenAddSuccess() throws Exception {
+        CartAddResponse resp = new CartAddResponse();
+        resp.setAdded(true);
+        resp.setCartQuantityTotal(3);
+        Mockito.when(cartService.addToCart(Mockito.any(CartAddRequest.class))).thenReturn(resp);
+
+        CartAddRequest request = new CartAddRequest();
+        request.setUserId("1");
+        request.setProductId("P1001");
+        request.setQuantity(1);
+
+        mockMvc.perform(post("/api/cart/add")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.added").value(true))
+                .andExpect(jsonPath("$.data.cartQuantityTotal").value(3));
+    }
+
+    @Test
+    void addToCart_shouldFail_whenProductIdInvalid() throws Exception {
+        Mockito.when(cartService.addToCart(Mockito.argThat(req -> "abc".equals(req.getProductId()))))
+                .thenThrow(new BusinessException(HttpStatus.OK, "INVALID_PRODUCT_ID", "无法解析商品ID"));
+
+        CartAddRequest request = new CartAddRequest();
+        request.setUserId("1");
+        request.setProductId("abc");
+        request.setQuantity(1);
+
+        mockMvc.perform(post("/api/cart/add")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("INVALID_PRODUCT_ID"));
+    }
+
+    @Test
+    void addToCart_shouldFail_whenAddFailed() throws Exception {
+        Mockito.when(cartService.addToCart(Mockito.any(CartAddRequest.class)))
+                .thenThrow(new BusinessException(HttpStatus.OK, "CART_ADD_FAILED", "加入购物车失败"));
+
+        CartAddRequest request = new CartAddRequest();
+        request.setUserId("1");
+        request.setProductId("1001");
+        request.setQuantity(1);
+
+        mockMvc.perform(post("/api/cart/add")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(false))
+                .andExpect(jsonPath("$.code").value("CART_ADD_FAILED"));
+    }
+
+    @Test
+    void queryCart_shouldReturnOk_whenSuccess() throws Exception {
+        Mockito.when(cartService.queryCart("1")).thenReturn(new ShoppingCartBuyDTO());
+
+        mockMvc.perform(get("/api/cart")
+                        .queryParam("userId", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").exists());
+    }
+}

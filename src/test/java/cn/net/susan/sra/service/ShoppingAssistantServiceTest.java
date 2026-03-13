@@ -1,6 +1,7 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.domain.ChatRequest;
+import cn.net.susan.sra.tool.CartTools;
 import cn.net.susan.sra.tool.ProductTools;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -29,6 +30,9 @@ class ShoppingAssistantServiceTest {
     private ProductTools productTools;
 
     @Mock
+    private CartTools cartTools;
+
+    @Mock
     private ChatClient chatClient;
 
     @Mock
@@ -41,7 +45,7 @@ class ShoppingAssistantServiceTest {
 
     @BeforeEach
     void setUp() {
-        shoppingAssistantService = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools);
+        shoppingAssistantService = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
     }
 
     @Test
@@ -51,7 +55,7 @@ class ShoppingAssistantServiceTest {
         request.setMessage("Is iPhone 15 in stock?");
 
         // Mock Chat Client Fluent API
-        when(chatClientBuilder.defaultTools(any(ProductTools.class))).thenReturn(chatClientBuilder);
+        when(chatClientBuilder.defaultTools(productTools, cartTools)).thenReturn(chatClientBuilder);
         when(chatClientBuilder.build()).thenReturn(chatClient);
         
         when(chatClient.prompt()).thenReturn(requestSpec);

@@ -3,9 +3,19 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; }
+        body { display: flex; min-height: 100vh; overflow: hidden; background-color: #F3F4F6; color: #111827; }
+        .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
+        .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+        .content-area { flex: 1; }
+    </style>
     <title>码上优选 - 购物车</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
-    <link rel="stylesheet" th:href="@{/css/app.css}">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=2)}">
+    <script th:inline="javascript">
+        window.__SRA_GATEWAY_BASE__ = /*[[${gatewayBaseUrl}]]*/ "";
+    </script>
 </head>
 <body>
 <div class="sidebar">
@@ -57,10 +67,10 @@
         </li>
     </ul>
     <div class="user-profile" style="cursor: pointer;">
-        <img src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <img id="sidebarUserAvatar" src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
         <div class="user-info">
-            <h4>Alex Johnson</h4>
-            <p>超级会员</p>
+            <h4 id="sidebarUserName">加载中...</h4>
+            <p id="sidebarUserTag">—</p>
         </div>
         <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
     </div>
@@ -77,72 +87,39 @@
                 <i class="fa-regular fa-bell"></i>
                 <span class="badge">3</span>
             </button>
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span class="badge" id="headerCartBadge" style="display: none;">0</span>
+            </button>
         </div>
     </header>
 
     <div class="content-area active">
         <div class="welcome-section">
-            <h1>购物车 <span style="font-size: 1rem; color: var(--text-secondary); font-weight: normal;">(3)</span></h1>
+            <h1>购物车 <span id="cartItemCount" style="font-size: 1rem; color: var(--text-secondary); font-weight: normal;">(0)</span></h1>
         </div>
         <div style="display: flex; gap: 2rem; height: 100%;">
             <div style="flex: 1; overflow-y: auto; padding-right: 1rem;">
-                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; margin-bottom: 1rem; align-items: center;">
-                    <input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--primary-color);">
-                    <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200" style="width: 100px; height: 100px; object-fit: cover; border-radius: 0.5rem;">
-                    <div style="flex: 1;">
-                        <h4 style="margin-bottom: 0.5rem;">Sony WH-1000XM5</h4>
-                        <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
-                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">银色</span>
-                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">官方标配</span>
-                        </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="color: #EF4444; font-weight: 700; font-size: 1.1rem;">¥2,399</span>
-                            <div style="display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: 0.5rem;">
-                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">-</button>
-                                <span style="font-size: 0.9rem; width: 30px; text-align: center;">1</span>
-                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">+</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                <div style="display: flex; gap: 1rem; padding: 1rem; background: white; border-radius: 1rem; margin-bottom: 1rem; align-items: center;">
-                    <input type="checkbox" checked style="width: 20px; height: 20px; accent-color: var(--primary-color);">
-                    <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=200" style="width: 100px; height: 100px; object-fit: cover; border-radius: 0.5rem;">
-                    <div style="flex: 1;">
-                        <h4 style="margin-bottom: 0.5rem;">Apple Watch Series 8</h4>
-                        <div style="display: flex; gap: 0.5rem; margin-bottom: 0.5rem;">
-                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">星光色</span>
-                            <span style="background: #F3F4F6; padding: 2px 8px; border-radius: 4px; font-size: 0.75rem; color: var(--text-secondary);">41mm</span>
-                        </div>
-                        <div style="display: flex; justify-content: space-between; align-items: center;">
-                            <span style="color: #EF4444; font-weight: 700; font-size: 1.1rem;">¥2,799</span>
-                            <div style="display: flex; align-items: center; border: 1px solid var(--border-color); border-radius: 0.5rem;">
-                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">-</button>
-                                <span style="font-size: 0.9rem; width: 30px; text-align: center;">1</span>
-                                <button style="padding: 4px 12px; border: none; background: none; cursor: pointer;">+</button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
+                <div id="cartItems"></div>
             </div>
             <div style="width: 300px; background: white; padding: 1.5rem; border-radius: 1rem; height: fit-content;">
                 <h3 style="margin-bottom: 1.5rem;">结算摘要</h3>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
                     <span>商品总额</span>
-                    <span>¥5,198.00</span>
+                    <span id="cartTotalMoney">¥0.00</span>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
                     <span>优惠减免</span>
-                    <span style="color: #EF4444;">-¥200.00</span>
+                    <span id="cartSubtractMoney" style="color: #EF4444;">-¥0.00</span>
                 </div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 1rem; font-size: 0.9rem; color: var(--text-secondary);">
                     <span>运费</span>
-                    <span>¥0.00</span>
+                    <span id="cartShippingMoney">¥0.00</span>
                 </div>
                 <div style="border-top: 1px solid var(--border-color); margin: 1rem 0;"></div>
                 <div style="display: flex; justify-content: space-between; margin-bottom: 1.5rem; font-weight: 700; font-size: 1.1rem;">
                     <span>合计</span>
-                    <span>¥4,998.00</span>
+                    <span id="cartFinalMoney">¥0.00</span>
                 </div>
                 <button style="width: 100%; background: var(--primary-color); color: white; border: none; padding: 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer;" onclick="window.location.href='/pay'">立即结算</button>
             </div>
@@ -151,7 +128,806 @@
 </div>
 
 <script>
+    const gatewayBase = ((window.__SRA_GATEWAY_BASE__ || "http://localhost:8020")
+        .replace(":8080", ":8020")
+        .replace(/\/+$/, ""));
+    const defaultAvatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80";
+    let sidebarUserLoaded = false;
+
+    function buildGatewayUrl(path) {
+        const p = path.startsWith("/") ? path : ("/" + path);
+        return `${gatewayBase}${p}`;
+    }
+
+    async function readJsonOrEmpty(resp) {
+        const text = await resp.text();
+        if (!text || !text.trim()) {
+            return { ok: resp.ok, json: null, empty: true };
+        }
+        try {
+            return { ok: resp.ok, json: JSON.parse(text), empty: false };
+        } catch (e) {
+            return { ok: resp.ok, json: null, empty: false };
+        }
+    }
+
+    function isSuccessResponse(json) {
+        if (!json) {
+            return false;
+        }
+        if (typeof json.success === "boolean") {
+            return json.success;
+        }
+        const code = json.code;
+        return code === 0 || code === "0" || code === 200 || code === "200";
+    }
+
+    function unwrapData(json) {
+        if (!json) {
+            return null;
+        }
+        if (json.data !== undefined) {
+            return json.data;
+        }
+        if (json.result !== undefined) {
+            return json.result;
+        }
+        return json;
+    }
+
+    function escapeHtml(text) {
+        return String(text || "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    function pickFirstString(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return "";
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "string" && v.trim()) {
+                return v.trim();
+            }
+        }
+        return "";
+    }
+
+    function pickFirstBoolean(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "boolean") {
+                return v;
+            }
+            if (typeof v === "number") {
+                return v !== 0;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const s = v.trim().toLowerCase();
+                if (s === "true" || s === "yes" || s === "y" || s === "1") {
+                    return true;
+                }
+                if (s === "false" || s === "no" || s === "n" || s === "0") {
+                    return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    function pickFirstNumber(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "number" && Number.isFinite(v)) {
+                return v;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const n = Number(v.trim());
+                if (Number.isFinite(n)) {
+                    return n;
+                }
+            }
+        }
+        return null;
+    }
+
+    function pickFirstIdString(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return "";
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "string" && v.trim()) {
+                return v.trim();
+            }
+            if (typeof v === "number" && Number.isSafeInteger(v)) {
+                return String(v);
+            }
+            if (typeof v === "bigint") {
+                return v.toString();
+            }
+        }
+        return "";
+    }
+
+    function readCookieValue(name) {
+        const raw = document.cookie || "";
+        if (!raw) {
+            return "";
+        }
+        const items = raw.split(";");
+        for (const item of items) {
+            const part = item.trim();
+            if (!part) {
+                continue;
+            }
+            const idx = part.indexOf("=");
+            if (idx <= 0) {
+                continue;
+            }
+            const k = part.slice(0, idx).trim();
+            if (k !== name) {
+                continue;
+            }
+            return decodeURIComponent(part.slice(idx + 1).trim());
+        }
+        return "";
+    }
+
+    function buildAuthHeaders() {
+        const token = readCookieValue("SRA_TOKEN");
+        if (!token) {
+            return {};
+        }
+        if (token.startsWith("Bearer ")) {
+            return { "Authorization": token };
+        }
+        return { "Authorization": `Bearer ${token}` };
+    }
+
+    async function fetchSidebarUserProfile() {
+        const candidates = [
+            "/api/auth/v1/web/user/getUserDetail",
+            "/api/auth/v1/web/user/info"
+        ];
+        for (const path of candidates) {
+            try {
+                const resp = await fetch(buildGatewayUrl(path), { method: "GET", credentials: "include", headers: buildAuthHeaders() });
+                if (!resp.ok) {
+                    continue;
+                }
+                const { json, empty } = await readJsonOrEmpty(resp);
+                if (empty) {
+                    continue;
+                }
+                if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                    continue;
+                }
+                const data = unwrapData(json);
+                const userId = pickFirstIdString(data, ["userId", "id", "uid"]);
+                const name = pickFirstString(data, ["nickName", "nickname", "userName", "username", "name", "realName"]);
+                const avatar = pickFirstString(data, ["avatar", "avatarUrl", "headImg", "headImage", "photo", "pic"]);
+                const tag = pickFirstString(data, ["vipName", "levelName", "memberLevelName", "memberLevel", "roleName"]);
+                const isVip = pickFirstBoolean(data, ["isVip", "vip", "vipUser", "memberVip", "vipFlag"]);
+                if (userId || name || avatar || tag || isVip !== null) {
+                    return { userId, name, avatar, tag, isVip };
+                }
+            } catch (e) {
+            }
+        }
+        return null;
+    }
+
+    function base64UrlDecode(input) {
+        if (!input) {
+            return "";
+        }
+        const b64 = input.replace(/-/g, "+").replace(/_/g, "/");
+        const padLen = (4 - (b64.length % 4)) % 4;
+        const padded = b64 + "=".repeat(padLen);
+        try {
+            return decodeURIComponent(Array.prototype.map.call(atob(padded), c => "%" + ("00" + c.charCodeAt(0).toString(16)).slice(-2)).join(""));
+        } catch (e) {
+            try {
+                return atob(padded);
+            } catch (e2) {
+                return "";
+            }
+        }
+    }
+
+    function extractUserIdFromToken() {
+        let token = readCookieValue("SRA_TOKEN");
+        if (!token) {
+            return "";
+        }
+        token = token.startsWith("Bearer ") ? token.slice("Bearer ".length).trim() : token.trim();
+        const parts = token.split(".");
+        if (parts.length !== 3) {
+            return "";
+        }
+        const payloadRaw = base64UrlDecode(parts[1]);
+        if (!payloadRaw) {
+            return "";
+        }
+        try {
+            const payload = JSON.parse(payloadRaw);
+            const id = pickFirstIdString(payload, ["userId", "uid", "id", "sub"]);
+            return id && /^\d+$/.test(id) ? id : "";
+        } catch (e) {
+            return "";
+        }
+    }
+
+    function applySidebarUserProfile(profile) {
+        const avatarEl = document.getElementById("sidebarUserAvatar");
+        const nameEl = document.getElementById("sidebarUserName");
+        const tagEl = document.getElementById("sidebarUserTag");
+        if (!avatarEl || !nameEl) {
+            return;
+        }
+        if (!profile) {
+            avatarEl.src = defaultAvatarUrl;
+            nameEl.textContent = "点击登录";
+            if (tagEl) {
+                tagEl.textContent = "未登录";
+            }
+            sidebarUserLoaded = false;
+            return;
+        }
+        if (profile.avatar) {
+            avatarEl.src = profile.avatar;
+        }
+        nameEl.textContent = profile.name || "已登录用户";
+        if (tagEl) {
+            if (profile.isVip === false) {
+                tagEl.textContent = "普通会员";
+            } else if (profile.isVip === true) {
+                tagEl.textContent = profile.tag || "VIP会员";
+            } else {
+                tagEl.textContent = profile.tag || "普通会员";
+            }
+        }
+        sidebarUserLoaded = true;
+    }
+
+    async function initSidebarUserProfile() {
+        applySidebarUserProfile(null);
+        const profile = await fetchSidebarUserProfile();
+        applySidebarUserProfile(profile);
+        const container = document.querySelector(".user-profile");
+        if (container) {
+            container.addEventListener("click", () => {
+                if (!sidebarUserLoaded) {
+                    window.location.href = "/login";
+                }
+            });
+        }
+    }
+
+    function toNumber(value) {
+        if (value == null) {
+            return 0;
+        }
+        if (typeof value === "number" && Number.isFinite(value)) {
+            return value;
+        }
+        if (typeof value === "string" && value.trim()) {
+            const n = Number(value.trim());
+            return Number.isFinite(n) ? n : 0;
+        }
+        return 0;
+    }
+
+    function formatMoney(value) {
+        const n = toNumber(value);
+        return "¥" + n.toFixed(2);
+    }
+
+    function flattenCartItems(cart) {
+        const groups = cart && Array.isArray(cart.couponGroupProductWebEntityList) ? cart.couponGroupProductWebEntityList : [];
+        const items = [];
+        groups.forEach(g => {
+            const list = g && Array.isArray(g.shoppingCartList) ? g.shoppingCartList : [];
+            list.forEach(x => {
+                if (x) {
+                    items.push(x);
+                }
+            });
+        });
+        return items;
+    }
+
+    function calcCartQuantityTotal(items) {
+        if (!Array.isArray(items)) {
+            return 0;
+        }
+        let sum = 0;
+        items.forEach(it => {
+            const q = it && it.quantity != null ? Number(it.quantity) : 0;
+            if (Number.isFinite(q) && q > 0) {
+                sum += q;
+            }
+        });
+        return sum;
+    }
+
+    function updateHeaderCartBadge(quantityTotal) {
+        const el = document.getElementById("headerCartBadge");
+        if (!el) {
+            return;
+        }
+        const q = Number(quantityTotal);
+        if (!Number.isFinite(q) || q <= 0) {
+            el.style.display = "none";
+            el.textContent = "0";
+            return;
+        }
+        el.style.display = "";
+        el.textContent = String(q);
+    }
+
+    function getCartItemKey(it) {
+        if (!it) {
+            return "";
+        }
+        if (it.id != null) {
+            return String(it.id);
+        }
+        if (it.productId != null) {
+            return String(it.productId);
+        }
+        if (it.uuid) {
+            return String(it.uuid);
+        }
+        return "";
+    }
+
+    let cartPageUserId = null;
+    let cartPageItems = [];
+    let cartSelectedKeys = new Set();
+
+    function isKeySelected(key) {
+        if (!key) {
+            return false;
+        }
+        return cartSelectedKeys.has(key);
+    }
+
+    function setKeySelected(key, selected) {
+        if (!key) {
+            return;
+        }
+        if (selected) {
+            cartSelectedKeys.add(key);
+        } else {
+            cartSelectedKeys.delete(key);
+        }
+    }
+
+    function computeSelectedSummary(items) {
+        let total = 0;
+        let selectedCount = 0;
+        items.forEach(it => {
+            const key = getCartItemKey(it);
+            if (!isKeySelected(key)) {
+                return;
+            }
+            const qty = it && it.quantity != null ? Number(it.quantity) : 0;
+            const unitPrice = toNumber(it && (it.payPrice != null ? it.payPrice : it.price));
+            if (Number.isFinite(qty) && qty > 0) {
+                total += unitPrice * qty;
+                selectedCount += 1;
+            }
+        });
+        return { total, selectedCount };
+    }
+
+    function renderSummaryFromSelection() {
+        const { total } = computeSelectedSummary(cartPageItems);
+        const totalMoneyEl = document.getElementById("cartTotalMoney");
+        if (totalMoneyEl) {
+            totalMoneyEl.textContent = formatMoney(total);
+        }
+        const subtractEl = document.getElementById("cartSubtractMoney");
+        if (subtractEl) {
+            subtractEl.textContent = "-¥0.00";
+        }
+        const finalEl = document.getElementById("cartFinalMoney");
+        if (finalEl) {
+            finalEl.textContent = formatMoney(total);
+        }
+    }
+
+    function syncSelectAllState() {
+        const el = document.getElementById("cartSelectAll");
+        if (!el) {
+            return;
+        }
+        if (!cartPageItems.length) {
+            el.checked = false;
+            el.indeterminate = false;
+            return;
+        }
+        const keys = cartPageItems.map(getCartItemKey).filter(Boolean);
+        const selected = keys.filter(k => cartSelectedKeys.has(k)).length;
+        el.checked = selected === keys.length && keys.length > 0;
+        el.indeterminate = selected > 0 && selected < keys.length;
+    }
+
+    async function postCartUpdateQuantity(userId, cartItemId, quantity) {
+        const resp = await fetch("/api/cart/updateQuantity", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify({
+                userId: String(userId),
+                cartItemId: String(cartItemId),
+                quantity: Number(quantity)
+            })
+        });
+        const json = await resp.json().catch(() => null);
+        return { resp, json };
+    }
+
+    async function postCartDeleteItem(userId, cartItemId) {
+        const resp = await fetch("/api/cart/deleteShoppingCart", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify([String(cartItemId)])
+        });
+        const json = await resp.json().catch(() => null);
+        return { resp, json };
+    }
+
+    async function changeQuantity(cartItemId, nextQuantity) {
+        if (cartPageUserId == null) {
+            return;
+        }
+        const id = String(cartItemId || "").trim();
+        const userId = String(cartPageUserId || "").trim();
+        const q = Number(nextQuantity);
+        if (!id || !/^\d+$/.test(id) || !userId || !/^\d+$/.test(userId) || !Number.isFinite(q) || q < 1) {
+            return;
+        }
+        const { resp, json } = await postCartUpdateQuantity(userId, id, q);
+        if (!resp.ok || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+            const msg = (json && json.message) ? json.message : "操作失败";
+            alert(msg);
+            return;
+        }
+        await loadCartByUserId(userId);
+    }
+
+    async function deleteItem(cartItemId) {
+        if (cartPageUserId == null) {
+            return;
+        }
+        const id = String(cartItemId || "").trim();
+        const userId = String(cartPageUserId || "").trim();
+        if (!id || !/^\d+$/.test(id) || !userId || !/^\d+$/.test(userId)) {
+            return;
+        }
+        const { resp, json } = await postCartDeleteItem(userId, id);
+        if (!resp.ok || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+            const msg = (json && json.message) ? json.message : "删除失败";
+            alert(msg);
+            return;
+        }
+        await loadCartByUserId(userId);
+    }
+
+    function renderCart(cart) {
+        const itemsEl = document.getElementById("cartItems");
+        if (!itemsEl) {
+            return;
+        }
+        const items = flattenCartItems(cart);
+        cartPageItems = items;
+        itemsEl.innerHTML = "";
+        if (items.length === 0) {
+            itemsEl.innerHTML = '<div style="padding: 1.25rem; background: white; border-radius: 1rem; color: var(--text-secondary); text-align: center;">购物车暂无商品</div>';
+            cartSelectedKeys = new Set();
+        } else {
+            const toolbar = document.createElement("div");
+            toolbar.style.display = "flex";
+            toolbar.style.alignItems = "center";
+            toolbar.style.justifyContent = "space-between";
+            toolbar.style.padding = "0.75rem 1rem";
+            toolbar.style.background = "white";
+            toolbar.style.borderRadius = "1rem";
+            toolbar.style.marginBottom = "1rem";
+            toolbar.style.border = "1px solid var(--border-color)";
+
+            const left = document.createElement("label");
+            left.style.display = "flex";
+            left.style.alignItems = "center";
+            left.style.gap = "0.5rem";
+            left.style.cursor = "pointer";
+            const selectAll = document.createElement("input");
+            selectAll.type = "checkbox";
+            selectAll.id = "cartSelectAll";
+            selectAll.style.width = "20px";
+            selectAll.style.height = "20px";
+            selectAll.style.accentColor = "var(--primary-color)";
+            const selectAllText = document.createElement("span");
+            selectAllText.style.fontSize = "0.9rem";
+            selectAllText.textContent = "全选";
+            left.appendChild(selectAll);
+            left.appendChild(selectAllText);
+
+            const right = document.createElement("div");
+            right.style.display = "flex";
+            right.style.alignItems = "center";
+            right.style.gap = "0.75rem";
+            const selectedInfoEl = document.createElement("span");
+            selectedInfoEl.id = "cartSelectedInfo";
+            selectedInfoEl.style.fontSize = "0.85rem";
+            selectedInfoEl.style.color = "var(--text-secondary)";
+            selectedInfoEl.textContent = "已选 0 件";
+            right.appendChild(selectedInfoEl);
+
+            toolbar.appendChild(left);
+            toolbar.appendChild(right);
+            itemsEl.appendChild(toolbar);
+
+            if (!cartSelectedKeys || cartSelectedKeys.size === 0) {
+                cartSelectedKeys = new Set();
+                items.forEach(it => {
+                    const key = getCartItemKey(it);
+                    const checked = it && it.checked !== false;
+                    if (key && checked) {
+                        cartSelectedKeys.add(key);
+                    }
+                });
+            } else {
+                const existing = new Set(items.map(getCartItemKey).filter(Boolean));
+                cartSelectedKeys = new Set(Array.from(cartSelectedKeys).filter(k => existing.has(k)));
+            }
+
+            selectAll.addEventListener("change", () => {
+                const checked = selectAll.checked;
+                items.forEach(it => {
+                    const key = getCartItemKey(it);
+                    setKeySelected(key, checked);
+                });
+                syncSelectAllState();
+                renderSummaryFromSelection();
+                updateSelectedInfo();
+            });
+
+            function updateSelectedInfo() {
+                const el = document.getElementById("cartSelectedInfo");
+                if (!el) {
+                    return;
+                }
+                const { selectedCount } = computeSelectedSummary(items);
+                el.textContent = "已选 " + selectedCount + " 件";
+            }
+
+            items.forEach(it => {
+                const key = getCartItemKey(it);
+                const checked = isKeySelected(key);
+                const cover = it && (it.cover || it.coverUrl) ? (it.cover || it.coverUrl) : "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80";
+                const title = it && (it.productName || it.title) ? (it.productName || it.title) : (it && it.productId ? String(it.productId) : "商品");
+                const model = it && it.model ? String(it.model) : "";
+                const qty = it && it.quantity != null ? Number(it.quantity) : 0;
+                const price = it && (it.payPrice != null ? it.payPrice : it.price);
+                const stock = it && it.stock != null ? Number(it.stock) : null;
+                const line = document.createElement("div");
+                line.style.display = "flex";
+                line.style.gap = "1rem";
+                line.style.padding = "1rem";
+                line.style.background = "white";
+                line.style.borderRadius = "1rem";
+                line.style.marginBottom = "1rem";
+                line.style.alignItems = "center";
+                line.style.border = "1px solid var(--border-color)";
+
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.checked = checked;
+                checkbox.style.width = "20px";
+                checkbox.style.height = "20px";
+                checkbox.style.accentColor = "var(--primary-color)";
+                checkbox.addEventListener("change", () => {
+                    setKeySelected(key, checkbox.checked);
+                    syncSelectAllState();
+                    renderSummaryFromSelection();
+                    const { selectedCount } = computeSelectedSummary(items);
+                    const selectedInfo = document.getElementById("cartSelectedInfo");
+                    if (selectedInfo) {
+                        selectedInfo.textContent = "已选 " + selectedCount + " 件";
+                    }
+                });
+
+                const img = document.createElement("img");
+                img.src = cover;
+                img.style.width = "100px";
+                img.style.height = "100px";
+                img.style.objectFit = "cover";
+                img.style.borderRadius = "0.5rem";
+                img.alt = "product";
+
+                const info = document.createElement("div");
+                info.style.flex = "1";
+
+                const h4 = document.createElement("h4");
+                h4.style.marginBottom = "0.5rem";
+                h4.textContent = title;
+
+                const tagRow = document.createElement("div");
+                tagRow.style.display = "flex";
+                tagRow.style.gap = "0.5rem";
+                tagRow.style.marginBottom = "0.5rem";
+                if (model) {
+                    const modelTag = document.createElement("span");
+                    modelTag.style.background = "#F3F4F6";
+                    modelTag.style.padding = "2px 8px";
+                    modelTag.style.borderRadius = "4px";
+                    modelTag.style.fontSize = "0.75rem";
+                    modelTag.style.color = "var(--text-secondary)";
+                    modelTag.textContent = model;
+                    tagRow.appendChild(modelTag);
+                }
+
+                const bottomRow = document.createElement("div");
+                bottomRow.style.display = "flex";
+                bottomRow.style.justifyContent = "space-between";
+                bottomRow.style.alignItems = "center";
+                bottomRow.style.gap = "0.75rem";
+
+                const priceEl = document.createElement("span");
+                priceEl.style.color = "#EF4444";
+                priceEl.style.fontWeight = "700";
+                priceEl.style.fontSize = "1.1rem";
+                priceEl.textContent = formatMoney(price);
+
+                const controls = document.createElement("div");
+                controls.style.display = "flex";
+                controls.style.alignItems = "center";
+                controls.style.gap = "0.75rem";
+
+                const qtyWrap = document.createElement("div");
+                qtyWrap.style.display = "flex";
+                qtyWrap.style.alignItems = "center";
+                qtyWrap.style.border = "1px solid var(--border-color)";
+                qtyWrap.style.borderRadius = "0.5rem";
+
+                const btnMinus = document.createElement("button");
+                btnMinus.type = "button";
+                btnMinus.textContent = "-";
+                btnMinus.style.padding = "4px 12px";
+                btnMinus.style.border = "none";
+                btnMinus.style.background = "none";
+                btnMinus.style.cursor = "pointer";
+                btnMinus.disabled = !(Number.isFinite(qty) && qty > 1);
+                btnMinus.style.opacity = btnMinus.disabled ? "0.5" : "1";
+                btnMinus.addEventListener("click", async () => {
+                    await changeQuantity(it.id != null ? it.id : it.productId, qty - 1);
+                });
+
+                const qtyText = document.createElement("span");
+                qtyText.style.fontSize = "0.9rem";
+                qtyText.style.width = "30px";
+                qtyText.style.textAlign = "center";
+                qtyText.textContent = String(Number.isFinite(qty) ? qty : 0);
+
+                const btnPlus = document.createElement("button");
+                btnPlus.type = "button";
+                btnPlus.textContent = "+";
+                btnPlus.style.padding = "4px 12px";
+                btnPlus.style.border = "none";
+                btnPlus.style.background = "none";
+                btnPlus.style.cursor = "pointer";
+                const plusDisabled = Number.isFinite(stock) && Number.isFinite(qty) && qty >= stock;
+                btnPlus.disabled = plusDisabled;
+                btnPlus.style.opacity = btnPlus.disabled ? "0.5" : "1";
+                btnPlus.addEventListener("click", async () => {
+                    await changeQuantity(it.id != null ? it.id : it.productId, qty + 1);
+                });
+
+                qtyWrap.appendChild(btnMinus);
+                qtyWrap.appendChild(qtyText);
+                qtyWrap.appendChild(btnPlus);
+
+                const delBtn = document.createElement("button");
+                delBtn.type = "button";
+                delBtn.style.border = "none";
+                delBtn.style.background = "none";
+                delBtn.style.cursor = "pointer";
+                delBtn.style.color = "var(--text-secondary)";
+                delBtn.title = "删除";
+                delBtn.innerHTML = '<i class="fa-regular fa-trash-can"></i>';
+                delBtn.addEventListener("click", async () => {
+                    await deleteItem(it.id != null ? it.id : it.productId);
+                });
+
+                controls.appendChild(qtyWrap);
+                controls.appendChild(delBtn);
+
+                bottomRow.appendChild(priceEl);
+                bottomRow.appendChild(controls);
+
+                info.appendChild(h4);
+                info.appendChild(tagRow);
+                info.appendChild(bottomRow);
+
+                line.appendChild(checkbox);
+                line.appendChild(img);
+                line.appendChild(info);
+                itemsEl.appendChild(line);
+            });
+
+            syncSelectAllState();
+            renderSummaryFromSelection();
+            updateSelectedInfo();
+        }
+        const countEl = document.getElementById("cartItemCount");
+        if (countEl) {
+            countEl.textContent = "(" + items.length + ")";
+        }
+        updateHeaderCartBadge(calcCartQuantityTotal(items));
+    }
+
+    async function loadCartByUserId(userId) {
+        const emptyCart = { couponGroupProductWebEntityList: [], totalMoney: 0, finalMoney: 0, subtractMoney: 0 };
+        if (userId == null) {
+            renderCart(emptyCart);
+            return emptyCart;
+        }
+        cartPageUserId = String(userId).trim();
+        try {
+            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+                method: "GET",
+                headers: {
+                    ...buildAuthHeaders()
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                renderCart(emptyCart);
+                return emptyCart;
+            }
+            const data = unwrapData(json);
+            const cart = data || emptyCart;
+            renderCart(cart);
+            return cart;
+        } catch (e) {
+            renderCart(emptyCart);
+            return emptyCart;
+        }
+    }
+
+    async function loadCart() {
+        const profile = await fetchSidebarUserProfile();
+        const tokenUserId = extractUserIdFromToken();
+        const profileUserId = profile && profile.userId ? String(profile.userId).trim() : "";
+        const userId = tokenUserId || profileUserId || null;
+        await loadCartByUserId(userId);
+    }
+
     document.addEventListener("DOMContentLoaded", () => {
+        initSidebarUserProfile();
+        loadCart();
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {

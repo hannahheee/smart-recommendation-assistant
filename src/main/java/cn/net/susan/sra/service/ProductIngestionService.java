@@ -88,14 +88,20 @@ public class ProductIngestionService {
      * @return 向量文档对象
      */
     private Document toDocument(ProductDTO product) {
+        Integer remainQuantity = product.getRemainQuantity();
+        if (remainQuantity == null) {
+            remainQuantity = 0;
+        }
+
         // 构建用于Embedding的文本内容
         String content = String.format(
-                "商品名称: %s\n价格: %s\n分类: %s\n品牌: %s\n型号: %s\n描述: %s",
+                "商品名称: %s\n价格: %s\n分类: %s\n品牌: %s\n型号: %s\n可售库存: %s\n描述: %s",
                 product.getName() != null ? product.getName() : "",
                 product.getPrice() != null ? product.getPrice() : "",
                 product.getCategoryName() != null ? product.getCategoryName() : "",
                 product.getBrandName() != null ? product.getBrandName() : "",
                 product.getModel() != null ? product.getModel() : "",
+                remainQuantity,
                 product.getDetail() != null ? product.getDetail() : ""
         );
         
@@ -105,6 +111,7 @@ public class ProductIngestionService {
         metadata.put("price", product.getPrice() != null ? product.getPrice() : 0);
         metadata.put("name", product.getName() != null ? product.getName() : "");
         metadata.put("stock", product.getStock() != null ? product.getStock() : 0);
+        metadata.put("remainQuantity", remainQuantity);
         metadata.put("coverUrl", product.getCoverUrl() != null ? product.getCoverUrl() : "");
         metadata.put("saleCount", product.getSaleCount() != null ? product.getSaleCount() : 0);
         metadata.put("spec", product.getModel() != null ? product.getModel() : "");

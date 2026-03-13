@@ -1,8 +1,18 @@
 package cn.net.susan.sra.service;
 
+import cn.net.susan.sra.client.dto.CouponGroupProductDTO;
+import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
+import cn.net.susan.sra.client.dto.ShoppingCartProductDTO;
+import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.ChatRequest;
+import cn.net.susan.sra.domain.ChatRecommendedProduct;
+import cn.net.susan.sra.tool.CartTools;
 import cn.net.susan.sra.tool.ProductTools;
+import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
 import org.springframework.ai.vectorstore.SearchRequest;
@@ -15,11 +25,20 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class ShoppingAssistantService {
 
     private final ChatClient.Builder chatClientBuilder;
     private final VectorStore vectorStore;
     private final ProductTools productTools;
+    private final CartTools cartTools;
+
+    private static final Pattern FIRST_NUMBER_PATTERN = Pattern.compile("(\\d+)");
+    private static final Pattern ORDINAL_PATTERN = Pattern.compile("第\\s*([0-9]+|一|二|三|四|五|六|七|八|九|十)\\s*个?");
+    private static final Pattern QUANTITY_PATTERN = Pattern.compile("([0-9]+)\\s*(件|个|台|份|箱|包)");
+    private static final Pattern CART_ITEM_ID_MARKER_PATTERN = Pattern.compile("(?:条目ID|cartItemId)\\s*[:=]?\\s*(\\d+)");
+    private static final Pattern PRODUCT_ID_MARKER_PATTERN = Pattern.compile("(?:商品ID|productId)\\s*[:=]?\\s*(\\d+)");
+    private static final Pattern TARGET_QUANTITY_PATTERN = Pattern.compile("(?:改成|改为|设为|设置为|调整为|改到|变为|减到|减少到|调到)\\s*(\\d+)");
 
     /**
      * 处理用户聊天请求
@@ -31,18 +50,497 @@ public class ShoppingAssistantService {
      * @return AI回复内容
      */
     public String chat(ChatRequest request) {
+        long startNs = System.nanoTime();
         String message = request.getMessage();
+        log.info("assistant.llm.chat start, messageLen={}, preview={}", message != null ? message.length() : 0, preview(message));
         
         // 构建具备工具调用能力的ChatClient
         ChatClient chatClient = chatClientBuilder
-                .defaultTools(productTools)
+                .defaultTools(productTools, cartTools)
                 .build();
 
         // 发起对话，注入RAG顾问
-        return chatClient.prompt()
+        String content = chatClient.prompt()
                 .user(message)
                 .advisors(new QuestionAnswerAdvisor(vectorStore, SearchRequest.builder().build()))
                 .call()
                 .content();
+        log.info("assistant.llm.chat success, costMs={}", (System.nanoTime() - startNs) / 1_000_000);
+        return content;
+    }
+
+    /**
+     * 处理购物车相关意图
+     * 支持“查看购物车”与基于推荐列表的“加入第N个商品”解析
+     *
+     * @param userId                 用户ID
+     * @param message                用户原始消息
+     * @param lastRecommendedProducts 最近一轮推荐结果，用于解析“第N个”
+     * @return 面向用户的文本回复
+     */
+    public String handleCartAction(Long userId, String message, List<ChatRecommendedProduct> lastRecommendedProducts) {
+        long startNs = System.nanoTime();
+        String msg = message == null ? "" : message.trim();
+        log.info("assistant.cart.intent start, userId={}, messageLen={}, recommendedItems={}",
+                userId, msg.length(), lastRecommendedProducts != null ? lastRecommendedProducts.size() : 0);
+        if (isQueryCartIntent(msg)) {
+            ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+            String content = "当前购物车：\n" + formatCart(cart);
+            log.info("assistant.cart.intent query done, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            return content;
+        }
+
+        if (isUpdateQuantityIntent(msg)) {
+            Integer targetQuantity = resolveTargetQuantityForUpdate(msg);
+            if (targetQuantity == null || targetQuantity < 1) {
+                ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+                log.warn("assistant.cart.intent update resolve_quantity_failed, userId={}, messagePreview={}", userId, preview(msg));
+                return "未能识别你要修改的数量。\n请回复“商品ID=xxx 数量改为2”，或“购物车第N个 数量改为2”。\n当前购物车：\n" + formatCart(cart);
+            }
+            ShoppingCartBuyDTO cartBefore = cartTools.queryShoppingCart(userId);
+            List<ShoppingCartProductDTO> items = flattenCartItems(cartBefore);
+            ShoppingCartProductDTO target = resolveCartItem(msg, items);
+            if (target == null || target.getId() == null) {
+                if (items.size() == 1) {
+                    target = items.get(0);
+                } else {
+                    log.warn("assistant.cart.intent update resolve_failed, userId={}, messagePreview={}", userId, preview(msg));
+                    return buildCartItemResolveFailedAnswer("修改数量", cartBefore);
+                }
+            }
+            ApiResponse<Boolean> updateResp = cartTools.updateCartItemQuantityDetailed(userId, String.valueOf(target.getId()), targetQuantity);
+            if (updateResp == null || !updateResp.isSuccess()) {
+                String code = updateResp != null ? updateResp.getCode() : "CART_UPDATE_FAILED";
+                String errMsg = updateResp != null ? updateResp.getMessage() : "修改购物车数量失败";
+                log.warn("assistant.cart.intent update_failed, userId={}, cartItemId={}, quantity={}, code={}, costMs={}",
+                        userId, target.getId(), targetQuantity, code, (System.nanoTime() - startNs) / 1_000_000);
+                String displayMessage = errMsg != null ? errMsg.trim() : "";
+                if (displayMessage.isEmpty()) {
+                    displayMessage = "修改购物车数量失败";
+                }
+                String firstLine = displayMessage.startsWith("修改购物车") ? displayMessage : ("修改购物车数量失败：" + displayMessage);
+                return firstLine + "\n你可以回复“商品ID=xxx 数量改为2”，或“购物车第N个 数量改为2”。";
+            }
+            ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
+            if (target.getProductId() != null && targetQuantity > 0 && !cartContainsProductId(cartAfter, target.getProductId())) {
+                ShoppingCartBuyDTO cartAfterConfirm = cartTools.queryShoppingCart(userId);
+                if (!cartContainsProductId(cartAfterConfirm, target.getProductId())) {
+                    ApiResponse<Long> repairResp = cartTools.addShoppingCartDetailed(userId, String.valueOf(target.getProductId()), targetQuantity);
+                    if (repairResp != null && repairResp.isSuccess()) {
+                        cartAfter = cartTools.queryShoppingCart(userId);
+                    } else {
+                        cartAfter = cartAfterConfirm;
+                    }
+                } else {
+                    cartAfter = cartAfterConfirm;
+                }
+            }
+            String title = target.getProductName() != null && !target.getProductName().isBlank()
+                    ? target.getProductName()
+                    : (target.getProductId() != null ? ("商品ID=" + target.getProductId()) : "商品");
+            Integer beforeQ = target.getQuantity();
+            String suffix = beforeQ != null ? ("（" + beforeQ + "→" + targetQuantity + "）") : "";
+            String content = "已为你修改购物车数量：" + title + " ×" + targetQuantity + suffix + "\n当前购物车：\n" + formatCart(cartAfter);
+            log.info("assistant.cart.intent update_success, userId={}, cartItemId={}, quantity={}, costMs={}",
+                    userId, target.getId(), targetQuantity, (System.nanoTime() - startNs) / 1_000_000);
+            return content;
+        }
+
+        if (isDeleteCartIntent(msg)) {
+            ShoppingCartBuyDTO cartBefore = cartTools.queryShoppingCart(userId);
+            List<ShoppingCartProductDTO> items = flattenCartItems(cartBefore);
+            ShoppingCartProductDTO target = resolveCartItem(msg, items);
+            if (target == null || target.getId() == null) {
+                String s = msg.replaceAll("\\s+", "");
+                if (s.contains("清空") && s.contains("购物车")) {
+                    if (items.isEmpty()) {
+                        return "购物车已是空的。";
+                    }
+                    for (ShoppingCartProductDTO item : items) {
+                        if (item == null || item.getId() == null) {
+                            continue;
+                        }
+                        ApiResponse<Boolean> delResp = cartTools.deleteCartItemDetailed(userId, String.valueOf(item.getId()));
+                        if (delResp == null || !delResp.isSuccess()) {
+                            String errMsg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
+                            String displayMessage = errMsg != null ? errMsg.trim() : "";
+                            if (displayMessage.isEmpty()) {
+                                displayMessage = "删除购物车商品失败";
+                            }
+                            return "清空购物车失败：" + displayMessage;
+                        }
+                    }
+                    ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
+                    log.info("assistant.cart.intent clear_success, userId={}, deletedCount={}, costMs={}",
+                            userId, items.size(), (System.nanoTime() - startNs) / 1_000_000);
+                    return "已为你清空购物车。\n当前购物车：\n" + formatCart(cartAfter);
+                }
+                log.warn("assistant.cart.intent delete resolve_failed, userId={}, messagePreview={}", userId, preview(msg));
+                return buildCartItemResolveFailedAnswer("删除", cartBefore);
+            }
+            ApiResponse<Boolean> delResp = cartTools.deleteCartItemDetailed(userId, String.valueOf(target.getId()));
+            if (delResp == null || !delResp.isSuccess()) {
+                String code = delResp != null ? delResp.getCode() : "CART_DELETE_FAILED";
+                String errMsg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
+                log.warn("assistant.cart.intent delete_failed, userId={}, cartItemId={}, code={}, costMs={}",
+                        userId, target.getId(), code, (System.nanoTime() - startNs) / 1_000_000);
+                String displayMessage = errMsg != null ? errMsg.trim() : "";
+                if (displayMessage.isEmpty()) {
+                    displayMessage = "删除购物车商品失败";
+                }
+                String firstLine = displayMessage.startsWith("删除购物车") ? displayMessage : ("删除购物车商品失败：" + displayMessage);
+                return firstLine + "\n你可以回复“删除 商品ID=xxx”，或“购物车第N个 删除”。";
+            }
+            ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
+            String title = target.getProductName() != null && !target.getProductName().isBlank()
+                    ? target.getProductName()
+                    : (target.getProductId() != null ? ("商品ID=" + target.getProductId()) : "商品");
+            String content = "已为你从购物车删除：" + title + "\n当前购物车：\n" + formatCart(cartAfter);
+            log.info("assistant.cart.intent delete_success, userId={}, cartItemId={}, costMs={}",
+                    userId, target.getId(), (System.nanoTime() - startNs) / 1_000_000);
+            return content;
+        }
+
+        int quantity = resolveQuantity(msg);
+        ResolvedProduct resolved = resolveProduct(msg, lastRecommendedProducts);
+        if (resolved.productId == null) {
+            log.warn("assistant.cart.intent resolve_product_failed, userId={}, messagePreview={}", userId, preview(msg));
+            return buildResolveFailedAnswer(lastRecommendedProducts);
+        }
+        ApiResponse<Long> addResp = cartTools.addShoppingCartDetailed(userId, String.valueOf(resolved.productId), quantity);
+        if (addResp == null || !addResp.isSuccess()) {
+            String code = addResp != null ? addResp.getCode() : "CART_ADD_FAILED";
+            String errMsg = addResp != null ? addResp.getMessage() : "加入购物车失败";
+            log.warn("assistant.cart.intent add_failed, userId={}, productId={}, quantity={}, code={}, costMs={}",
+                    userId, resolved.productId, quantity, code, (System.nanoTime() - startNs) / 1_000_000);
+            String displayMessage = errMsg != null ? errMsg.trim() : "";
+            if (displayMessage.isEmpty()) {
+                displayMessage = "加入购物车失败";
+            }
+            String firstLine = displayMessage.startsWith("加入购物车失败") ? displayMessage : ("加入购物车失败：" + displayMessage);
+            return firstLine + "\n你可以直接回复“商品ID=" + resolved.productId + "”，或点击商品卡片的“加入购物车”。";
+        }
+
+        ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+        String title = resolved.title != null && !resolved.title.isBlank() ? resolved.title : ("商品ID=" + resolved.productId);
+        String content = "已为你加入购物车：" + title + " ×" + quantity + "\n当前购物车：\n" + formatCart(cart);
+        log.info("assistant.cart.intent add_success, userId={}, productId={}, quantity={}, costMs={}",
+                userId, resolved.productId, quantity, (System.nanoTime() - startNs) / 1_000_000);
+        return content;
+    }
+
+    private boolean isQueryCartIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("购物车")) {
+            return false;
+        }
+        return s.contains("查看") || s.contains("看看") || s.contains("查询") || s.contains("展示") || s.contains("显示");
+    }
+
+    private boolean isDeleteCartIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        return s.contains("删除") || s.contains("移除") || s.contains("清除") || s.contains("清空");
+    }
+
+    private boolean isUpdateQuantityIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (TARGET_QUANTITY_PATTERN.matcher(s).find()) {
+            return true;
+        }
+        if (!s.contains("数量") && !QUANTITY_PATTERN.matcher(s).find()) {
+            return false;
+        }
+        return s.contains("改") || s.contains("修改") || s.contains("调整") || s.contains("变更") || s.contains("设为") || s.contains("设置");
+    }
+
+    private int resolveQuantity(String message) {
+        if (message == null || message.isBlank()) {
+            return 1;
+        }
+        Matcher m = QUANTITY_PATTERN.matcher(message);
+        if (m.find()) {
+            try {
+                int q = Integer.parseInt(m.group(1));
+                return Math.max(q, 1);
+            } catch (NumberFormatException e) {
+                return 1;
+            }
+        }
+        if (message.contains("两")) {
+            return 2;
+        }
+        return 1;
+    }
+
+    private Integer resolveTargetQuantityForUpdate(String message) {
+        if (message == null || message.isBlank()) {
+            return null;
+        }
+        Matcher m = TARGET_QUANTITY_PATTERN.matcher(message);
+        if (m.find()) {
+            try {
+                int q = Integer.parseInt(m.group(1));
+                return Math.max(q, 1);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        Matcher m2 = QUANTITY_PATTERN.matcher(message);
+        if (m2.find()) {
+            try {
+                int q = Integer.parseInt(m2.group(1));
+                return Math.max(q, 1);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        if (message.contains("两")) {
+            return 2;
+        }
+        return null;
+    }
+
+    private ResolvedProduct resolveProduct(String message, List<ChatRecommendedProduct> lastRecommendedProducts) {
+        Long productId = parseFirstLong(message);
+        if (productId != null) {
+            return new ResolvedProduct(productId, null);
+        }
+        Integer ordinal = parseOrdinal(message);
+        if (ordinal == null || ordinal < 1) {
+            return new ResolvedProduct(null, null);
+        }
+        if (lastRecommendedProducts == null || lastRecommendedProducts.isEmpty() || ordinal > lastRecommendedProducts.size()) {
+            return new ResolvedProduct(null, null);
+        }
+        ChatRecommendedProduct p = lastRecommendedProducts.get(ordinal - 1);
+        Long resolvedId = parseFirstLong(p != null ? p.getProductId() : null);
+        String title = p != null ? p.getTitle() : null;
+        return new ResolvedProduct(resolvedId, title);
+    }
+
+    private Long parseFirstLong(String s) {
+        if (s == null || s.isBlank()) {
+            return null;
+        }
+        Matcher m = FIRST_NUMBER_PATTERN.matcher(s);
+        if (!m.find()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(m.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private Integer parseOrdinal(String message) {
+        if (message == null || message.isBlank()) {
+            return null;
+        }
+        Matcher m = ORDINAL_PATTERN.matcher(message);
+        if (!m.find()) {
+            return null;
+        }
+        String token = m.group(1);
+        if (token == null || token.isBlank()) {
+            return null;
+        }
+        if (token.chars().allMatch(Character::isDigit)) {
+            try {
+                return Integer.parseInt(token);
+            } catch (NumberFormatException e) {
+                return null;
+            }
+        }
+        return switch (token) {
+            case "一" -> 1;
+            case "二" -> 2;
+            case "三" -> 3;
+            case "四" -> 4;
+            case "五" -> 5;
+            case "六" -> 6;
+            case "七" -> 7;
+            case "八" -> 8;
+            case "九" -> 9;
+            case "十" -> 10;
+            default -> null;
+        };
+    }
+
+    private String buildResolveFailedAnswer(List<ChatRecommendedProduct> lastRecommendedProducts) {
+        StringBuilder sb = new StringBuilder();
+        sb.append("未能识别你要购买的商品。\n");
+        sb.append("请回复“第N个商品”或“商品ID=xxx”。\n");
+        if (lastRecommendedProducts != null && !lastRecommendedProducts.isEmpty()) {
+            sb.append("上一轮推荐：\n");
+            int limit = Math.min(lastRecommendedProducts.size(), 5);
+            for (int i = 0; i < limit; i++) {
+                ChatRecommendedProduct p = lastRecommendedProducts.get(i);
+                String title = p != null && p.getTitle() != null ? p.getTitle() : "";
+                String pid = p != null && p.getProductId() != null ? p.getProductId() : "";
+                sb.append(i + 1).append(". ").append(title).append(" (商品ID=").append(pid).append(")\n");
+            }
+        }
+        return sb.toString().trim();
+    }
+
+    private String buildCartItemResolveFailedAnswer(String actionLabel, ShoppingCartBuyDTO cart) {
+        String prefix = actionLabel == null || actionLabel.isBlank() ? "操作" : actionLabel;
+        return "未能识别你要" + prefix + "的购物车商品。\n请回复“商品ID=xxx 数量改为2”，或“删除 商品ID=xxx”。\n当前购物车：\n" + formatCart(cart);
+    }
+
+    private List<ShoppingCartProductDTO> flattenCartItems(ShoppingCartBuyDTO cart) {
+        if (cart == null || cart.getCouponGroupProductWebEntityList() == null || cart.getCouponGroupProductWebEntityList().isEmpty()) {
+            return List.of();
+        }
+        java.util.ArrayList<ShoppingCartProductDTO> list = new java.util.ArrayList<>();
+        for (CouponGroupProductDTO group : cart.getCouponGroupProductWebEntityList()) {
+            if (group == null || group.getShoppingCartList() == null) {
+                continue;
+            }
+            for (ShoppingCartProductDTO item : group.getShoppingCartList()) {
+                if (item != null) {
+                    list.add(item);
+                }
+            }
+        }
+        return list;
+    }
+
+    private boolean cartContainsProductId(ShoppingCartBuyDTO cart, Long productId) {
+        if (cart == null || productId == null) {
+            return false;
+        }
+        List<ShoppingCartProductDTO> items = flattenCartItems(cart);
+        for (ShoppingCartProductDTO item : items) {
+            if (item != null && productId.equals(item.getProductId())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private ShoppingCartProductDTO resolveCartItem(String message, List<ShoppingCartProductDTO> items) {
+        if (items == null || items.isEmpty()) {
+            return null;
+        }
+        Long cartItemId = parseLongByPattern(CART_ITEM_ID_MARKER_PATTERN, message);
+        if (cartItemId != null) {
+            for (ShoppingCartProductDTO item : items) {
+                if (item != null && item.getId() != null && item.getId().equals(cartItemId)) {
+                    return item;
+                }
+            }
+        }
+        Long productId = parseLongByPattern(PRODUCT_ID_MARKER_PATTERN, message);
+        if (productId != null) {
+            for (ShoppingCartProductDTO item : items) {
+                if (item != null && item.getProductId() != null && item.getProductId().equals(productId)) {
+                    return item;
+                }
+            }
+        }
+        Integer ordinal = parseOrdinal(message);
+        if (ordinal != null && ordinal >= 1 && ordinal <= items.size()) {
+            return items.get(ordinal - 1);
+        }
+        Long anyId = parseFirstLong(message);
+        if (anyId != null) {
+            for (ShoppingCartProductDTO item : items) {
+                if (item != null && item.getProductId() != null && item.getProductId().equals(anyId)) {
+                    return item;
+                }
+            }
+            for (ShoppingCartProductDTO item : items) {
+                if (item != null && item.getId() != null && item.getId().equals(anyId)) {
+                    return item;
+                }
+            }
+        }
+        return null;
+    }
+
+    private Long parseLongByPattern(Pattern pattern, String message) {
+        if (pattern == null || message == null || message.isBlank()) {
+            return null;
+        }
+        Matcher m = pattern.matcher(message);
+        if (!m.find()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(m.group(1));
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private String formatCart(ShoppingCartBuyDTO cart) {
+        if (cart == null || cart.getCouponGroupProductWebEntityList() == null || cart.getCouponGroupProductWebEntityList().isEmpty()) {
+            return "（空）";
+        }
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (CouponGroupProductDTO group : cart.getCouponGroupProductWebEntityList()) {
+            if (group == null || group.getShoppingCartList() == null) {
+                continue;
+            }
+            for (ShoppingCartProductDTO item : group.getShoppingCartList()) {
+                if (item == null) {
+                    continue;
+                }
+                String name = item.getProductName() != null ? item.getProductName() : ("商品ID=" + item.getProductId());
+                int q = item.getQuantity() != null ? item.getQuantity() : 0;
+                String price = item.getPayPrice() != null ? item.getPayPrice().toString()
+                        : (item.getPrice() != null ? item.getPrice().toString() : "-");
+                count++;
+                String idPart = item.getProductId() != null ? ("商品ID=" + item.getProductId()) : null;
+                String cartItemIdPart = item.getId() != null ? ("条目ID=" + item.getId()) : null;
+                String suffix = "";
+                if (idPart != null || cartItemIdPart != null) {
+                    String join = (idPart != null ? idPart : "") + (idPart != null && cartItemIdPart != null ? "，" : "") + (cartItemIdPart != null ? cartItemIdPart : "");
+                    suffix = "（" + join + "）";
+                }
+                sb.append("- ").append(count).append(". ").append(name).append(suffix).append(" ×").append(q).append("，单价 ").append(price).append("\n");
+                if (count >= 10) {
+                    sb.append("...（仅展示前10条）");
+                    return sb.toString().trim();
+                }
+            }
+        }
+        if (count == 0) {
+            return "（空）";
+        }
+        return sb.toString().trim();
+    }
+
+    private String preview(String message) {
+        if (message == null) {
+            return "";
+        }
+        String s = message.replaceAll("\\s+", " ").trim();
+        if (s.length() <= 80) {
+            return s;
+        }
+        return s.substring(0, 80) + "...";
+    }
+
+    private static final class ResolvedProduct {
+        private final Long productId;
+        private final String title;
+
+        private ResolvedProduct(Long productId, String title) {
+            this.productId = productId;
+            this.title = title;
+        }
     }
 }

@@ -1,7 +1,14 @@
 package cn.net.susan.sra.domain;
 
+/**
+ * 简单聊天响应
+ * 返回对话生成的回答文本
+ */
 public class ChatResponse {
 
+    /**
+     * 回答内容
+     */
     private String answer;
 
     public ChatResponse() {
@@ -19,4 +26,3 @@ public class ChatResponse {
         this.answer = answer;
     }
 }
-

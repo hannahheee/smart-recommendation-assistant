@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 import cn.net.susan.sra.domain.ChatSession;
+import java.util.List;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -30,6 +31,13 @@ public class ChatSessionService {
         ChatSession s = sessions.get(sessionId);
         if (s != null) {
             s.setMessageCount(s.getMessageCount() + 1);
+        }
+    }
+
+    public void updateLastRecommendedProducts(String sessionId, List<cn.net.susan.sra.domain.ChatRecommendedProduct> products) {
+        ChatSession s = sessions.get(sessionId);
+        if (s != null) {
+            s.setLastRecommendedProducts(products);
         }
     }
 }

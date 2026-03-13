@@ -2,9 +2,20 @@ package cn.net.susan.sra.domain;
 
 import jakarta.validation.constraints.NotBlank;
 
+/**
+ * 助手聊天请求
+ * 客户端向智能导购助手发送消息的请求体
+ */
 public class SendMessageRequest {
+    /**
+     * 会话ID
+     */
     @NotBlank
     private String sessionId;
+
+    /**
+     * 用户输入的消息内容
+     */
     @NotBlank
     private String message;
 
@@ -24,4 +35,3 @@ public class SendMessageRequest {
         this.message = message;
     }
 }
-

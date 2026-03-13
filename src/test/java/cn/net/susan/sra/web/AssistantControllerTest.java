@@ -1,10 +1,13 @@
 package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.domain.ChatSession;
+import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageRequest;
+import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
+import cn.net.susan.sra.service.CartService;
 import cn.net.susan.sra.service.ChatSessionService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.RateLimiterService;
@@ -43,6 +46,9 @@ class AssistantControllerTest {
     @MockBean
     private RecommendationService recommendationService;
 
+    @MockBean
+    private CartService cartService;
+
     @Test
     void should_create_session_when_request_valid() throws Exception {
         ChatSession session = new ChatSession();
@@ -74,6 +80,33 @@ class AssistantControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.answer").value("推荐 Keychron K2 Pro"))
                 .andExpect(jsonPath("$.data.suggestions").isArray());
+    }
+
+    @Test
+    void should_return_cart_when_user_wants_first_product() throws Exception {
+        ChatRecommendedProduct p = new ChatRecommendedProduct();
+        p.setProductId("1001");
+        p.setTitle("华为笔记本");
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        session.setLastRecommendedProducts(List.of(p));
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
+        Mockito.when(shoppingAssistantService.handleCartAction(Mockito.eq(1L), Mockito.anyString(), Mockito.anyList()))
+                .thenReturn("已为你加入购物车");
+        Mockito.when(cartService.queryCart(1L)).thenReturn(new ShoppingCartBuyDTO());
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setMessage("我想买第一个商品");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.answer").value("已为你加入购物车"))
+                .andExpect(jsonPath("$.data.cart").exists());
     }
 
     @Test
