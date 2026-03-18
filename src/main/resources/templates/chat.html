@@ -9,6 +9,23 @@
         .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
         .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
         .content-area { flex: 1; }
+        .chat-copy-tip {
+            position: fixed;
+            z-index: 9999;
+            display: none;
+            padding: 0.4rem 0.65rem;
+            font-size: 0.85rem;
+            border-radius: 0.65rem;
+            background: rgba(17, 24, 39, 0.92);
+            color: #fff;
+            box-shadow: 0 10px 18px rgba(0,0,0,0.18);
+            transform: translate3d(0,0,0);
+            opacity: 0;
+            transition: opacity 120ms ease-in-out;
+            pointer-events: none;
+            user-select: none;
+            white-space: nowrap;
+        }
     </style>
     <title>码上优选 - AI 导购对话</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
@@ -150,15 +167,120 @@
         .replace(/\/+$/, ""));
     const defaultAvatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80";
     let sidebarUserLoaded = false;
+    let currentUserId = null;
     let currentChatUserAvatarUrl = defaultAvatarUrl;
     const chatHistoryStorageKey = "SRA_CHAT_HISTORY_V1";
     const chatSessionStorageKey = "SRA_CHAT_SESSION_ID_V1";
     const chatHistoryMaxSize = 200;
     let chatHistory = [];
+    let chatCartItems = [];
+    let chatCartSelectedKeys = new Set();
+    let chatCartSelectionSaveTimer = null;
+    let chatLastProducts = [];
+    let chatPendingOrderConfirm = null;
 
     function buildGatewayUrl(path) {
         const p = path.startsWith("/") ? path : ("/" + path);
         return `${gatewayBase}${p}`;
+    }
+
+    async function copyTextToClipboard(text) {
+        const value = String(text || "").trim();
+        if (!value) {
+            return false;
+        }
+        try {
+            if (navigator && navigator.clipboard && typeof navigator.clipboard.writeText === "function") {
+                await navigator.clipboard.writeText(value);
+                return true;
+            }
+        } catch (e) {
+        }
+        try {
+            const ta = document.createElement("textarea");
+            ta.value = value;
+            ta.style.position = "fixed";
+            ta.style.left = "-9999px";
+            ta.style.top = "0";
+            ta.style.opacity = "0";
+            document.body.appendChild(ta);
+            ta.focus();
+            ta.select();
+            const ok = document.execCommand && document.execCommand("copy");
+            document.body.removeChild(ta);
+            return !!ok;
+        } catch (e) {
+            return false;
+        }
+    }
+
+    function getChatCopyTipElement() {
+        let el = document.getElementById("chatCopyTip");
+        if (el) {
+            return el;
+        }
+        el = document.createElement("div");
+        el.id = "chatCopyTip";
+        el.className = "chat-copy-tip";
+        document.body.appendChild(el);
+        return el;
+    }
+
+    function showChatCopyTip(clientX, clientY, text) {
+        const el = getChatCopyTipElement();
+        el.textContent = text || "已复制";
+        el.style.display = "block";
+        el.style.opacity = "0";
+        el.style.left = "0px";
+        el.style.top = "0px";
+        const rect = el.getBoundingClientRect();
+        const padding = 10;
+        const maxLeft = Math.max(padding, window.innerWidth - rect.width - padding);
+        const maxTop = Math.max(padding, window.innerHeight - rect.height - padding);
+        const left = Math.min(maxLeft, Math.max(padding, (clientX || 0) + 12));
+        const top = Math.min(maxTop, Math.max(padding, (clientY || 0) - rect.height - 12));
+        el.style.left = left + "px";
+        el.style.top = top + "px";
+        requestAnimationFrame(() => {
+            el.style.opacity = "1";
+        });
+        clearTimeout(el.__hideTimer);
+        el.__hideTimer = setTimeout(() => {
+            el.style.opacity = "0";
+            clearTimeout(el.__afterHideTimer);
+            el.__afterHideTimer = setTimeout(() => {
+                el.style.display = "none";
+            }, 150);
+        }, 900);
+    }
+
+    function initChatCopyOnDblClick() {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        container.addEventListener("dblclick", async e => {
+            const target = e && e.target ? e.target : null;
+            if (!target) {
+                return;
+            }
+            if (target.closest && target.closest("button, input, textarea, select, a")) {
+                return;
+            }
+            const contentEl = target.closest ? target.closest(".message-content") : null;
+            if (!contentEl || !container.contains(contentEl)) {
+                return;
+            }
+            const raw = contentEl.innerText || contentEl.textContent || "";
+            const value = String(raw).trim();
+            if (!value) {
+                return;
+            }
+            const ok = await copyTextToClipboard(value);
+            if (ok) {
+                showChatCopyTip(e.clientX, e.clientY, "已复制");
+            }
+        });
     }
 
     function loadChatHistoryFromStorage() {
@@ -168,7 +290,10 @@
                 return [];
             }
             const parsed = JSON.parse(raw);
-            return Array.isArray(parsed) ? parsed : [];
+            if (!Array.isArray(parsed)) {
+                return [];
+            }
+            return parsed.filter(Boolean);
         } catch (e) {
             return [];
         }
@@ -185,41 +310,227 @@
         if (!entry) {
             return;
         }
+        if (!entry.createdAt) {
+            entry.createdAt = new Date().toISOString();
+        }
         chatHistory.push(entry);
         if (chatHistory.length > chatHistoryMaxSize) {
             chatHistory = chatHistory.slice(-chatHistoryMaxSize);
         }
         saveChatHistoryToStorage();
+        queueChatHistoryAppend(entry);
     }
 
-    function restoreChatFromHistory() {
+    let chatHistoryAppendQueue = [];
+    let chatHistoryAppendPendingEntries = [];
+    let chatHistoryAppendFlushTimer = null;
+
+    function buildChatHistoryAppendRequest(entry) {
+        if (!entry || typeof entry !== "object") {
+            return null;
+        }
+        const sid = chatSessionId || (function () {
+            try {
+                return localStorage.getItem(chatSessionStorageKey);
+            } catch (e) {
+                return null;
+            }
+        })();
+        if (!sid) {
+            return null;
+        }
+        const kind = entry.kind ? String(entry.kind) : "";
+        if (!kind) {
+            return null;
+        }
+        const role = entry.role ? String(entry.role) : (kind === "text" ? "" : "ai");
+        if (!role) {
+            return null;
+        }
+        const payload = {};
+        if (kind === "products") {
+            payload.products = Array.isArray(entry.products) ? entry.products : [];
+        } else if (kind === "cart") {
+            payload.cart = entry.cart || null;
+        } else if (kind === "order-list") {
+            payload.orders = entry.orders || (entry.payload && entry.payload.orders ? entry.payload.orders : []);
+        } else if (kind === "order-confirm") {
+            payload.selectedItems = entry.selectedItems || (entry.payload && entry.payload.selectedItems ? entry.payload.selectedItems : []);
+            payload.submitPayload = entry.submitPayload || (entry.payload && entry.payload.submitPayload ? entry.payload.submitPayload : null);
+        } else if (entry.payload && typeof entry.payload === "object") {
+            Object.keys(entry.payload).forEach(k => {
+                payload[k] = entry.payload[k];
+            });
+        }
+        const text = entry.text != null ? String(entry.text) : null;
+        const createdAt = entry.createdAt ? String(entry.createdAt) : new Date().toISOString();
+        return { sessionId: sid, role, kind, text, payload, createdAt };
+    }
+
+    function queueChatHistoryAppend(entry) {
+        if (!chatSessionId) {
+            chatHistoryAppendPendingEntries.push(entry);
+            scheduleFlushChatHistoryAppendQueue();
+            return;
+        }
+        const req = buildChatHistoryAppendRequest(entry);
+        if (!req) {
+            return;
+        }
+        chatHistoryAppendQueue.push(req);
+        scheduleFlushChatHistoryAppendQueue();
+    }
+
+    function scheduleFlushChatHistoryAppendQueue() {
+        if (chatHistoryAppendFlushTimer) {
+            return;
+        }
+        chatHistoryAppendFlushTimer = setTimeout(() => {
+            chatHistoryAppendFlushTimer = null;
+            flushChatHistoryAppendQueue().catch(() => {});
+        }, 250);
+    }
+
+    async function flushChatHistoryAppendQueue() {
+        if (chatSessionId && chatHistoryAppendPendingEntries.length) {
+            const pending = chatHistoryAppendPendingEntries.slice(0);
+            chatHistoryAppendPendingEntries = [];
+            pending.forEach(entry => {
+                const req = buildChatHistoryAppendRequest(entry);
+                if (req) {
+                    chatHistoryAppendQueue.push(req);
+                }
+            });
+        }
+        if (!chatHistoryAppendQueue.length) {
+            return;
+        }
+        if (!chatSessionId) {
+            return;
+        }
+        const batch = chatHistoryAppendQueue.slice(0);
+        chatHistoryAppendQueue = [];
+        for (let i = 0; i < batch.length; i += 1) {
+            const req = batch[i];
+            try {
+                const resp = await fetch("/api/assistant/history/append", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                        ...buildAuthHeaders()
+                    },
+                    credentials: "include",
+                    body: JSON.stringify(req)
+                });
+                await readJsonOrEmpty(resp);
+            } catch (e) {
+            }
+        }
+    }
+
+    async function fetchChatHistoryFromServer(sessionId) {
+        const sid = String(sessionId || "").trim();
+        if (!sid) {
+            return null;
+        }
+        try {
+            const resp = await fetch("/api/assistant/history?sessionId=" + encodeURIComponent(sid), {
+                method: "GET",
+                headers: {
+                    ...buildAuthHeaders()
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                return null;
+            }
+            if (empty) {
+                return { sessionId: sid, entries: [] };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return null;
+            }
+            return unwrapData(json);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function replayChatHistoryEntries(entries) {
+        const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
         const container = document.getElementById("chat-messages");
         if (!container) {
             return;
         }
-        chatHistory = loadChatHistoryFromStorage();
-        container.innerHTML = "";
-        if (!chatHistory.length) {
-            addMessage("您好！我是您的专属导购员小马。您可以直接告诉我您的需求，例如：\n“我想买个送给程序员男朋友的礼物，预算5000元”\n“推荐几款适合程序员的笔记本电脑”\n我会为您精准推荐全网最适合的商品。", "ai");
-            return;
-        }
-        chatHistory.forEach(entry => {
-            if (!entry || typeof entry !== "object") {
+        list.forEach(entry => {
+            const role = entry && entry.role ? String(entry.role) : "";
+            const kind = entry && entry.kind ? String(entry.kind) : "";
+            const text = entry && entry.text != null ? String(entry.text) : "";
+            const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+            const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+            if (kind === "text" && (role === "ai" || role === "user")) {
+                addMessage(text, role, { persist: false, createdAt });
                 return;
             }
-            if (entry.kind === "text" && (entry.role === "ai" || entry.role === "user")) {
-                addMessage(entry.text, entry.role, { persist: false });
+            if (kind === "products") {
+                const products = payload.products && Array.isArray(payload.products) ? payload.products : (Array.isArray(entry.products) ? entry.products : []);
+                renderProductsInChat(products, { persist: false, createdAt });
                 return;
             }
-            if (entry.kind === "products") {
-                renderProductsInChat(Array.isArray(entry.products) ? entry.products : [], { persist: false });
+            if (kind === "cart") {
+                const cart = payload.cart || entry.cart || null;
+                if (cart) {
+                    renderCartInChat(cart, { persist: false, forceNew: true, createdAt });
+                }
                 return;
             }
-            if (entry.kind === "cart") {
-                renderCartInChat(entry.cart, { persist: false });
+            if (kind === "order-list") {
+                const orders = payload.orders && Array.isArray(payload.orders) ? payload.orders : [];
+                const wrap = createOrReuseAiMessageByKind("order-list", { createdAt });
+                if (wrap && wrap.content) {
+                    renderOrderListMessageContent(wrap.content, orders);
+                }
+                return;
+            }
+            if (kind === "order-confirm") {
+                const selectedItems = payload.selectedItems && Array.isArray(payload.selectedItems) ? payload.selectedItems : [];
+                const submitPayload = payload.submitPayload || null;
+                renderOrderConfirmationInChat(selectedItems, { persist: false, skipConfirmRequest: true, submitPayload, createdAt });
+                return;
+            }
+            if (kind === "order-submitted") {
+                addMessage(text || "下单成功。", "ai", { persist: false, createdAt });
+                return;
             }
         });
         container.scrollTop = container.scrollHeight;
+    }
+
+    async function restoreChatFromHistory() {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        container.innerHTML = "";
+        let restored = false;
+        if (chatSessionId) {
+            const serverHistory = await fetchChatHistoryFromServer(chatSessionId);
+            if (serverHistory && Array.isArray(serverHistory.entries) && serverHistory.entries.length) {
+                replayChatHistoryEntries(serverHistory.entries);
+                restored = true;
+            }
+        }
+        if (!restored) {
+            chatHistory = loadChatHistoryFromStorage();
+            if (chatHistory.length) {
+                replayChatHistoryEntries(chatHistory);
+                restored = true;
+            }
+        }
+        if (!restored) {
+            addMessage("您好！我是您的专属导购员小马。您可以直接告诉我您的需求，例如：\n“我想买个送给程序员男朋友的礼物，预算5000元”\n“推荐几款适合程序员的笔记本电脑”\n我会为您精准推荐全网最适合的商品。", "ai", { persist: false });
+        }
     }
 
     async function readJsonOrEmpty(resp) {
@@ -315,6 +626,25 @@
         return null;
     }
 
+    function pickFirstIdString(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return "";
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "string") {
+                const s = v.trim();
+                if (s) {
+                    return s;
+                }
+            }
+            if (typeof v === "number" && Number.isFinite(v)) {
+                return String(v);
+            }
+        }
+        return "";
+    }
+
     function readCookieValue(name) {
         const raw = document.cookie || "";
         if (!raw) {
@@ -369,12 +699,12 @@
                     continue;
                 }
                 const data = unwrapData(json);
-                const userId = pickFirstNumber(data, ["userId", "id", "uid"]);
+                const userId = pickFirstIdString(data, ["userId", "id", "uid"]);
                 const name = pickFirstString(data, ["nickName", "nickname", "userName", "username", "name", "realName"]);
                 const avatar = pickFirstString(data, ["avatar", "avatarUrl", "headImg", "headImage", "photo", "pic"]);
                 const tag = pickFirstString(data, ["vipName", "levelName", "memberLevelName", "memberLevel", "roleName"]);
                 const isVip = pickFirstBoolean(data, ["isVip", "vip", "vipUser", "memberVip", "vipFlag"]);
-                if (userId !== null || name || avatar || tag || isVip !== null) {
+                if (userId || name || avatar || tag || isVip !== null) {
                     return { userId, name, avatar, tag, isVip };
                 }
             } catch (e) {
@@ -435,6 +765,71 @@
         }
     }
 
+    function getRecommendedProductId(item) {
+        if (!item || typeof item !== "object") {
+            return "";
+        }
+        const candidates = ["productId", "productID", "id", "skuId", "spuId"];
+        for (const k of candidates) {
+            const v = item[k];
+            if (v == null) {
+                continue;
+            }
+            const s = String(v).trim();
+            if (s) {
+                return s;
+            }
+        }
+        return "";
+    }
+
+    function applyAddedButtonStyle(btn) {
+        if (!btn) {
+            return;
+        }
+        btn.disabled = true;
+        btn.textContent = "已添加";
+        btn.classList.add("btn-added");
+    }
+
+    async function addProductToCartByProductId(productIdRaw) {
+        if (currentUserId == null) {
+            window.location.href = "/login";
+            return null;
+        }
+        const pid = String(productIdRaw || "").trim();
+        if (!pid) {
+            throw new Error("INVALID_PRODUCT_ID");
+        }
+        const resp = await fetch("/api/cart/add", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify({
+                userId: String(currentUserId),
+                productId: pid,
+                quantity: 1
+            })
+        });
+        const { json, empty } = await readJsonOrEmpty(resp);
+        if (!resp.ok || empty || !json) {
+            throw new Error("CART_ADD_FAILED");
+        }
+        if (json.success !== undefined || json.code !== undefined) {
+            if (!isSuccessResponse(json)) {
+                throw new Error(String(json.message || "加入购物车失败"));
+            }
+            return null;
+        }
+        if (json.added === true) {
+            return { cartQuantityTotal: json.cartQuantityTotal };
+        }
+        throw new Error("CART_ADD_FAILED");
+    }
+
     function applySidebarUserProfile(profile) {
         const avatarEl = document.getElementById("sidebarUserAvatar");
         const nameEl = document.getElementById("sidebarUserName");
@@ -450,6 +845,7 @@
                 tagEl.textContent = "未登录";
             }
             sidebarUserLoaded = false;
+            currentUserId = null;
             syncExistingUserMessageAvatars();
             return;
         }
@@ -458,6 +854,7 @@
         }
         currentChatUserAvatarUrl = avatarEl.src || defaultAvatarUrl;
         nameEl.textContent = profile.name || "已登录用户";
+        currentUserId = profile.userId != null && String(profile.userId).trim() ? String(profile.userId).trim() : null;
         if (tagEl) {
             if (profile.isVip === false) {
                 tagEl.textContent = "普通会员";
@@ -499,7 +896,7 @@
         applySidebarUserProfile(null);
         const profile = await fetchSidebarUserProfile();
         applySidebarUserProfile(profile);
-        await loadHeaderCartBadge(profile && profile.userId != null ? profile.userId : null);
+        await loadHeaderCartBadge(profile && profile.userId ? profile.userId : null);
         const container = document.querySelector(".user-profile");
         if (container) {
             container.addEventListener("click", () => {
@@ -565,12 +962,16 @@
     }
 
     let chatSessionId = null;
-    async function sendMessageFromText(text) {
+    async function sendMessageFromText(text, meta) {
         const normalized = String(text || "").trim();
         if (!normalized) {
-            return;
+            return { ok: false, message: "EMPTY_MESSAGE" };
         }
-        addMessage(normalized, "user");
+        const displayText = meta && meta.displayText != null ? String(meta.displayText) : normalized;
+        const outgoingText = meta && meta.outgoingText != null ? String(meta.outgoingText) : normalized;
+        if (!(meta && meta.skipAddUser === true)) {
+            addMessage(displayText, "user");
+        }
         addTypingIndicator();
         try {
             let attempt = 0;
@@ -589,7 +990,11 @@
                         ...buildAuthHeaders()
                     },
                     credentials: "include",
-                    body: JSON.stringify({ sessionId: sid, message: normalized })
+                    body: JSON.stringify({
+                        sessionId: sid,
+                        userId: currentUserId != null ? String(currentUserId) : null,
+                        message: outgoingText
+                    })
                 });
                 json = await resp.json();
                 if ((!resp.ok || !json.success) && json && json.code === "SESSION_NOT_FOUND") {
@@ -607,28 +1012,39 @@
             if (!resp || !json || !resp.ok || !json.success) {
                 const msg = (json && json.message) ? json.message : "请求失败";
                 addMessage("抱歉，" + msg, "ai");
-                return;
+                return { ok: false, message: msg, code: json && json.code ? String(json.code) : null };
             }
             const answer = json.data && json.data.answer ? json.data.answer : "我已经根据你的描述分析完成，请补充预算与偏好";
             const prods = (json.data && Array.isArray(json.data.products)) ? json.data.products : [];
-            addMessage(answer, "ai");
+            const suppressAnswerOnSuccess = !!(meta && meta.suppressAiAnswerOnSuccess);
+            const shouldSuppressAnswer = suppressAnswerOnSuccess && /下单成功|已为你下单成功|订单号/.test(String(answer || ""));
+            if (!shouldSuppressAnswer) {
+                addMessage(answer, "ai");
+            }
             if (json.data && Array.isArray(json.data.suggestions)) {
                 renderSuggestions(json.data.suggestions);
             }
             if (prods.length > 0) {
                 renderProductsInChat(prods);
             }
-            if (json.data && json.data.cart) {
+            const suppressCart = !!(meta && meta.suppressCart);
+            if (!suppressCart && json.data && json.data.cart) {
                 renderCartInChat(json.data.cart);
             }
+            if (meta && meta.afterSubmitOrder) {
+                renderOrdersInChatByUserId(currentUserId).catch(() => {});
+            }
+            return { ok: true, answer: String(answer || ""), data: json.data || null };
         } catch (e) {
             removeTypingIndicator();
             addMessage("网络异常，请稍后再试", "ai");
+            return { ok: false, message: "网络异常，请稍后再试" };
         }
     }
 
     async function ensureSession() {
         if (chatSessionId) {
+            flushChatHistoryAppendQueue().catch(() => {});
             return chatSessionId;
         }
         const resp = await fetch("/api/assistant/sessions", {
@@ -649,10 +1065,374 @@
                 localStorage.setItem(chatSessionStorageKey, chatSessionId);
             } catch (e) {
             }
+            flushChatHistoryAppendQueue().catch(() => {});
             return chatSessionId;
         }
         alert("会话创建返回异常");
         return null;
+    }
+
+    function normalizeChatTextForIntent(text) {
+        return String(text || "").replaceAll(/\s+/g, "").trim();
+    }
+
+    function isOrderConfirmShortcut(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s === "确认" || s === "确定" || s === "好的" || s === "ok" || s === "OK") {
+            return true;
+        }
+        return s.includes("确认") && (s.includes("订单") || s.includes("下单") || s.includes("结算"));
+    }
+
+    function isOrderCancelShortcut(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s === "取消" || s === "算了" || s === "不买了" || s === "不要了") {
+            return true;
+        }
+        return s.includes("取消") && (s.includes("订单") || s.includes("下单") || s.includes("结算"));
+    }
+
+    function clearChatPendingOrderConfirm() {
+        chatPendingOrderConfirm = null;
+    }
+
+    async function submitPendingOrderConfirm() {
+        const wrapEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+        if (!wrapEl) {
+            return true;
+        }
+        const tipEl = wrapEl.querySelector("#chatOrderConfirmTip");
+        const confirmBtn = wrapEl.querySelector("#chatOrderConfirmSubmitBtn");
+        const cancelBtn = wrapEl.querySelector("#chatOrderConfirmCancelBtn");
+        const submitPayload = chatPendingOrderConfirm && chatPendingOrderConfirm.submitPayload ? chatPendingOrderConfirm.submitPayload : null;
+        if (!submitPayload) {
+            if (tipEl) {
+                tipEl.textContent = "订单确认信息未准备好，请稍后再试或重新从购物车发起结算。";
+            }
+            return true;
+        }
+        if (confirmBtn) {
+            confirmBtn.disabled = true;
+            confirmBtn.textContent = "下单中...";
+        }
+        if (cancelBtn) {
+            cancelBtn.disabled = true;
+        }
+        const result = await submitOrderWithPayload(submitPayload);
+        if (!result || !result.ok) {
+            if (tipEl) {
+                tipEl.textContent = "提交订单失败，请稍后重试。";
+            }
+            if (confirmBtn) {
+                confirmBtn.disabled = false;
+                confirmBtn.textContent = "确认下单";
+            }
+            if (cancelBtn) {
+                cancelBtn.disabled = false;
+            }
+            return true;
+        }
+        if (confirmBtn) {
+            confirmBtn.textContent = "已下单";
+        }
+        if (tipEl) {
+            tipEl.textContent = "下单成功" + (result.orderNo ? ("，订单号：" + result.orderNo) : "") + "。";
+        }
+        pushChatHistory({
+            kind: "order-submitted",
+            role: "ai",
+            text: "下单成功" + (result.orderNo ? ("，订单号：" + result.orderNo) : "") + "。",
+            payload: { orderNo: result.orderNo ? String(result.orderNo) : "" }
+        });
+        clearChatPendingOrderConfirm();
+        renderOrdersInChatByUserId(currentUserId).catch(() => {});
+        return true;
+    }
+
+    function isPotentialOrderSubmitIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s.includes("确认") || s.includes("确定")) {
+            return false;
+        }
+        if (!s.includes("下单") && !s.includes("结算") && !s.includes("提交订单") && !s.includes("提交") && !s.includes("购买") && !s.includes("买") && !s.includes("结账")) {
+            return false;
+        }
+        return s.includes("购物车") || s.includes("条目ID") || s.includes("cartItemId");
+    }
+
+    function isChatCartVisible() {
+        return !!document.querySelector('.message.ai[data-chat-kind="cart"]') || !!document.getElementById("chat-cart-message");
+    }
+
+    function isChatProductsVisible() {
+        return !!document.querySelector('.message.ai[data-chat-kind="products"]');
+    }
+
+    function getLatestChatKind(candidates) {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return "";
+        }
+        const cand = Array.isArray(candidates) ? candidates : [];
+        const nodes = container.querySelectorAll(".message.ai");
+        for (let i = nodes.length - 1; i >= 0; i -= 1) {
+            const el = nodes[i];
+            const kind = el && el.dataset ? el.dataset.chatKind : "";
+            if (kind && cand.includes(kind)) {
+                return kind;
+            }
+        }
+        return "";
+    }
+
+    function isAllCartOrderIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s.includes("购物车")) {
+            return false;
+        }
+        if (!s.includes("下单") && !s.includes("结算") && !s.includes("提交")) {
+            return false;
+        }
+        return s.includes("全部") || s.includes("全选") || s.includes("全都") || s.includes("所有") || s.includes("一起");
+    }
+
+    function parseChineseNumberToken(token) {
+        const t = String(token || "").trim();
+        if (!t) {
+            return null;
+        }
+        if (/^\d+$/.test(t)) {
+            const n = Number(t);
+            return Number.isFinite(n) ? n : null;
+        }
+        const map = {
+            "一": 1,
+            "二": 2,
+            "三": 3,
+            "四": 4,
+            "五": 5,
+            "六": 6,
+            "七": 7,
+            "八": 8,
+            "九": 9,
+            "十": 10
+        };
+        return map[t] != null ? map[t] : null;
+    }
+
+    function parseOrdinalIndices(text) {
+        const s = String(text || "");
+        const re = /第\s*([0-9]+|一|二|三|四|五|六|七|八|九|十)\s*个?/g;
+        const idx = [];
+        let m;
+        while ((m = re.exec(s)) !== null) {
+            const n = parseChineseNumberToken(m[1]);
+            if (n != null && n > 0) {
+                idx.push(n);
+            }
+        }
+        const unique = Array.from(new Set(idx));
+        unique.sort((a, b) => a - b);
+        return unique;
+    }
+
+    function parseCartItemIdsFromText(text) {
+        const s = String(text || "");
+        const re = /(?:条目ID|cartItemId)\s*[:=]?\s*(\d+)/g;
+        const ids = [];
+        let m;
+        while ((m = re.exec(s)) !== null) {
+            const id = String(m[1] || "").trim();
+            if (id) {
+                ids.push(id);
+            }
+        }
+        return Array.from(new Set(ids));
+    }
+
+    function setChatCartSelectionByItems(items, selectedItems) {
+        const list = Array.isArray(items) ? items.filter(Boolean) : [];
+        const selected = Array.isArray(selectedItems) ? selectedItems.filter(Boolean) : [];
+        chatCartItems = list;
+        chatCartSelectedKeys = new Set();
+        selected.forEach(it => {
+            const key = getCartItemKey(it);
+            if (key) {
+                chatCartSelectedKeys.add(key);
+            }
+        });
+    }
+
+    function extractSelectedItemsFromCurrentSelection(items) {
+        const list = Array.isArray(items) ? items.filter(Boolean) : [];
+        if (!chatCartSelectedKeys || chatCartSelectedKeys.size === 0) {
+            return [];
+        }
+        return list.filter(it => {
+            const key = getCartItemKey(it);
+            return key && chatCartSelectedKeys.has(key);
+        });
+    }
+
+    async function tryHandleChatOrderFlow(text) {
+        const orderConfirmEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+        if (orderConfirmEl && isOrderCancelShortcut(text)) {
+            addMessage(String(text || ""), "user");
+            removeExistingAiMessageByKind("order-confirm");
+            clearChatPendingOrderConfirm();
+            addMessage("已取消下单，如需继续请在购物车重新选择商品。", "ai");
+            return true;
+        }
+        if (orderConfirmEl && isOrderConfirmShortcut(text)) {
+            addMessage(String(text || ""), "user");
+            if (currentUserId == null) {
+                window.location.href = "/login";
+                return true;
+            }
+            await submitPendingOrderConfirm();
+            return true;
+        }
+        const normalized = normalizeChatTextForIntent(text);
+        const cartVisible = isChatCartVisible();
+        const hasBuyKeyword = normalized.includes("购买") || normalized.includes("买");
+        const hasCheckoutKeyword = normalized.includes("结账") || normalized.includes("结算") || normalized.includes("下单") || normalized.includes("提交");
+        const buyOnCart = cartVisible && (hasCheckoutKeyword || (hasBuyKeyword && Array.isArray(chatCartItems) && chatCartItems.length > 0));
+        if (!buyOnCart && !isPotentialOrderSubmitIntent(text)) {
+            return false;
+        }
+        addMessage(String(text || ""), "user");
+        if (currentUserId == null) {
+            window.location.href = "/login";
+            return true;
+        }
+        const cart = await loadChatCartByUserId(String(currentUserId));
+        const items = flattenCartItems(cart);
+        if (!items.length) {
+            addMessage("购物车暂无商品，无法下单。", "ai");
+            return true;
+        }
+        let selectedItems = [];
+        if (isAllCartOrderIntent(text)) {
+            selectedItems = items.slice();
+        } else {
+            const indices = parseOrdinalIndices(text);
+            indices.forEach(i => {
+                const it = items[i - 1];
+                if (it) {
+                    selectedItems.push(it);
+                }
+            });
+            if (!selectedItems.length) {
+                const ids = parseCartItemIdsFromText(text);
+                if (ids.length) {
+                    selectedItems = items.filter(it => it && it.id != null && ids.includes(String(it.id)));
+                }
+            }
+            if (!selectedItems.length) {
+                selectedItems = extractSelectedItemsFromCurrentSelection(items);
+            }
+            if (!selectedItems.length && buyOnCart) {
+                selectedItems = items.slice();
+            }
+        }
+        if (!selectedItems.length) {
+            addMessage("我没有识别到要下单的购物车商品，请回复“购物车第1个和第2个下单”或先在购物车勾选后点“去结算”。", "ai");
+            return true;
+        }
+        setChatCartSelectionByItems(items, selectedItems);
+        try {
+            await saveChatCartSelectionToServer();
+        } catch (e) {
+        }
+        renderOrderConfirmationInChat(selectedItems);
+        return true;
+    }
+
+    function isPotentialAddToCartIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s.includes("购物车") && (s.includes("查看") || s.includes("查询") || s.includes("展示"))) {
+            return false;
+        }
+        const indices = parseOrdinalIndices(text);
+        if (indices.length) {
+            return true;
+        }
+        if (s.includes("商品ID") || s.includes("商品id") || s.includes("productId") || s.includes("productid")) {
+            return true;
+        }
+        if (s.includes("加入购物车") || s.includes("加购")) {
+            return true;
+        }
+        return s.includes("购物车") && (s.includes("加入") || s.includes("添加") || s.includes("放入") || s.includes("加到"));
+    }
+
+    async function tryHandleChatProductFlow(text) {
+        const normalized = normalizeChatTextForIntent(text);
+        if (!isPotentialAddToCartIntent(text)) {
+            return false;
+        }
+        if (!isChatProductsVisible()) {
+            return false;
+        }
+        if (currentUserId == null) {
+            addMessage(String(text || ""), "user");
+            window.location.href = "/login";
+            return true;
+        }
+        const list = Array.isArray(chatLastProducts) ? chatLastProducts.filter(Boolean) : [];
+        if (!list.length) {
+            return false;
+        }
+        const indices = parseOrdinalIndices(text);
+        let targets = [];
+        if (indices.length) {
+            indices.forEach(i => {
+                const it = list[i - 1];
+                if (it) {
+                    targets.push(it);
+                }
+            });
+        } else if (list.length === 1) {
+            targets = [list[0]];
+        } else if (normalized.includes("购买") || normalized.includes("买") || normalized.includes("加入") || normalized.includes("添加") || normalized.includes("加购")) {
+            addMessage(String(text || ""), "user");
+            addMessage("请告诉我要购买/加入购物车的是商品列表中的第几个，例如“买第1个”。", "ai");
+            return true;
+        } else {
+            return false;
+        }
+        addMessage(String(text || ""), "user");
+        for (const item of targets) {
+            const pid = getRecommendedProductId(item);
+            if (!pid) {
+                continue;
+            }
+            try {
+                await addProductToCartByProductId(pid);
+            } catch (e) {
+                addMessage("抱歉，添加购物车失败", "ai");
+                return true;
+            }
+        }
+        await loadHeaderCartBadge(currentUserId);
+        const freshCart = await loadChatCartByUserId(String(currentUserId));
+        if (freshCart) {
+            renderCartInChat(freshCart);
+        }
+        addMessage("已为你加入购物车。你可以在购物车勾选后点“去结算”，或回复“购买商品”直接下单。", "ai");
+        return true;
     }
 
     async function sendMessage() {
@@ -662,6 +1442,23 @@
             return;
         }
         input.value = "";
+        const kind = getLatestChatKind(["order-confirm", "cart", "products", "order-list"]);
+        if (kind === "cart" || kind === "order-confirm") {
+            const handled = await tryHandleChatOrderFlow(text);
+            if (handled) {
+                return;
+            }
+        }
+        if (kind === "products") {
+            const handled = await tryHandleChatProductFlow(text);
+            if (handled) {
+                return;
+            }
+        }
+        const handled = await tryHandleChatOrderFlow(text);
+        if (handled) {
+            return;
+        }
         await sendMessageFromText(text);
     }
 
@@ -755,6 +1552,39 @@
         return htmlParts.join("");
     }
 
+    function upsertMessageTimeEl(messageEl, createdAt) {
+        if (!messageEl) {
+            return;
+        }
+        const contentEl = messageEl.querySelector(".message-content");
+        if (!contentEl) {
+            return;
+        }
+        const timeText = formatDateTime(createdAt || new Date().toISOString());
+        if (!timeText) {
+            return;
+        }
+        let el = contentEl.querySelector(".message-time");
+        if (!el) {
+            el = document.createElement("div");
+            el.className = "message-time";
+            el.style.position = "absolute";
+            el.style.right = "0.75rem";
+            el.style.bottom = "0.55rem";
+            el.style.fontSize = "0.72rem";
+            el.style.lineHeight = "1";
+            el.style.whiteSpace = "nowrap";
+            el.style.userSelect = "none";
+            el.style.pointerEvents = "none";
+            contentEl.appendChild(el);
+        }
+        contentEl.style.paddingBottom = "1.85rem";
+        contentEl.style.minWidth = "170px";
+        const isUser = messageEl.classList && messageEl.classList.contains("user");
+        el.style.color = isUser ? "rgba(255,255,255,0.78)" : "var(--text-secondary)";
+        el.textContent = timeText;
+    }
+
     function addMessage(text, type, options) {
         const container = document.getElementById("chat-messages");
         if (!container) {
@@ -779,11 +1609,13 @@
         }
         message.appendChild(avatar);
         message.appendChild(content);
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        upsertMessageTimeEl(message, createdAt);
         container.appendChild(message);
         container.scrollTop = container.scrollHeight;
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist && (type === "ai" || type === "user")) {
-            pushChatHistory({ kind: "text", role: type, text: String(text || "") });
+            pushChatHistory({ kind: "text", role: type, text: String(text || ""), createdAt });
         }
     }
 
@@ -794,6 +1626,7 @@
         }
         const message = document.createElement("div");
         message.className = "message ai";
+        message.dataset.chatKind = "products";
         const avatar = document.createElement("div");
         avatar.className = "message-avatar";
         avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
@@ -841,11 +1674,16 @@
             btn.addEventListener("click", async () => {
                 const oldText = btn.textContent;
                 btn.disabled = true;
-                btn.textContent = "处理中...";
+                btn.textContent = "添加中...";
                 try {
-                    const t = item && item.title ? item.title : "";
-                    await sendMessageFromText("我想买第" + (index + 1) + "个商品 " + t);
-                    btn.textContent = "已处理";
+                    const pid = getRecommendedProductId(item);
+                    await addProductToCartByProductId(pid);
+                    applyAddedButtonStyle(btn);
+                    await loadHeaderCartBadge(currentUserId);
+                    const freshCart = await loadChatCartByUserId(String(currentUserId));
+                    if (freshCart) {
+                        renderCartInChat(freshCart);
+                    }
                 } catch (e) {
                     btn.disabled = false;
                     btn.textContent = oldText;
@@ -862,11 +1700,14 @@
         content.appendChild(cards);
         message.appendChild(avatar);
         message.appendChild(content);
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        upsertMessageTimeEl(message, createdAt);
         container.appendChild(message);
         container.scrollTop = container.scrollHeight;
+        chatLastProducts = Array.isArray(list) ? list : [];
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist) {
-            pushChatHistory({ kind: "products", products: Array.isArray(list) ? list : [] });
+            pushChatHistory({ kind: "products", products: Array.isArray(list) ? list : [], createdAt });
         }
     }
 
@@ -884,29 +1725,325 @@
         return items;
     }
 
-    function renderCartInChat(cart, options) {
-        const container = document.getElementById("chat-messages");
-        if (!container) {
+    function getCartItemKey(it) {
+        if (!it) {
+            return "";
+        }
+        if (it.id != null) {
+            return String(it.id);
+        }
+        if (it.productId != null) {
+            return String(it.productId);
+        }
+        if (it.uuid) {
+            return String(it.uuid);
+        }
+        return "";
+    }
+
+    function isChatCartKeySelected(key) {
+        if (!key) {
+            return false;
+        }
+        return chatCartSelectedKeys.has(key);
+    }
+
+    function setChatCartKeySelected(key, selected) {
+        if (!key) {
             return;
         }
-        const items = flattenCartItems(cart);
-        const message = document.createElement("div");
-        message.className = "message ai";
-        const avatar = document.createElement("div");
-        avatar.className = "message-avatar";
-        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
-        const content = document.createElement("div");
-        content.className = "message-content";
+        if (selected) {
+            chatCartSelectedKeys.add(key);
+        } else {
+            chatCartSelectedKeys.delete(key);
+        }
+    }
 
+    function extractSelectedChatCartItemIds(items) {
+        const ids = [];
+        const list = Array.isArray(items) ? items : [];
+        list.forEach(it => {
+            if (!it || it.id == null) {
+                return;
+            }
+            const key = getCartItemKey(it);
+            if (!key || !chatCartSelectedKeys.has(key)) {
+                return;
+            }
+            ids.push(String(it.id));
+        });
+        return ids;
+    }
+
+    function computeChatCartSelectedCount(items) {
+        const list = Array.isArray(items) ? items : [];
+        let selectedCount = 0;
+        list.forEach(it => {
+            const key = getCartItemKey(it);
+            if (key && chatCartSelectedKeys.has(key)) {
+                selectedCount += 1;
+            }
+        });
+        return selectedCount;
+    }
+
+    function scheduleSaveChatCartSelection() {
+        if (chatCartSelectionSaveTimer) {
+            clearTimeout(chatCartSelectionSaveTimer);
+            chatCartSelectionSaveTimer = null;
+        }
+        chatCartSelectionSaveTimer = setTimeout(() => {
+            saveChatCartSelectionToServer().catch(() => {});
+        }, 300);
+    }
+
+    async function saveChatCartSelectionToServer() {
+        if (currentUserId == null) {
+            return;
+        }
+        const userId = String(currentUserId || "").trim();
+        if (!userId || !/^\d+$/.test(userId)) {
+            return;
+        }
+        const cartItemIds = extractSelectedChatCartItemIds(chatCartItems);
+        await fetch("/api/cart/selection", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify({ userId, cartItemIds })
+        });
+    }
+
+    function syncChatCartSelectAllState(selectAllEl, items) {
+        if (!selectAllEl) {
+            return;
+        }
+        const list = Array.isArray(items) ? items : [];
+        if (!list.length) {
+            selectAllEl.checked = false;
+            selectAllEl.indeterminate = false;
+            return;
+        }
+        const keys = list.map(getCartItemKey).filter(Boolean);
+        const selected = keys.filter(k => chatCartSelectedKeys.has(k)).length;
+        selectAllEl.checked = selected === keys.length && keys.length > 0;
+        selectAllEl.indeterminate = selected > 0 && selected < keys.length;
+    }
+
+    async function loadChatCartByUserId(userId) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return null;
+        }
+        const resp = await fetch(`/api/cart?userId=${encodeURIComponent(uid)}`, {
+            method: "GET",
+            headers: {
+                ...buildAuthHeaders()
+            },
+            credentials: "include"
+        });
+        const { json, empty } = await readJsonOrEmpty(resp);
+        if (!resp.ok || empty || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+            return null;
+        }
+        return unwrapData(json);
+    }
+
+    async function postChatCartUpdateQuantity(userId, cartItemId, quantity) {
+        const resp = await fetch("/api/cart/updateQuantity", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify({
+                userId: String(userId),
+                cartItemId: String(cartItemId),
+                quantity: Number(quantity)
+            })
+        });
+        const json = await resp.json().catch(() => null);
+        return { resp, json };
+    }
+
+    async function postChatCartDeleteItems(userId, cartItemIds) {
+        const ids = Array.isArray(cartItemIds) ? cartItemIds.map(x => String(x)) : [];
+        const resp = await fetch("/api/cart/deleteShoppingCart", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify(ids)
+        });
+        const json = await resp.json().catch(() => null);
+        return { resp, json };
+    }
+
+    function initChatCartSelectionIfNeeded(items) {
+        const list = Array.isArray(items) ? items : [];
+        if (chatCartSelectedKeys && chatCartSelectedKeys.size > 0) {
+            const existing = new Set(list.map(getCartItemKey).filter(Boolean));
+            chatCartSelectedKeys = new Set(Array.from(chatCartSelectedKeys).filter(k => existing.has(k)));
+            return;
+        }
+        chatCartSelectedKeys = new Set();
+        list.forEach(it => {
+            const key = getCartItemKey(it);
+            const checked = it && it.checked !== false;
+            if (key && checked) {
+                chatCartSelectedKeys.add(key);
+            }
+        });
+        scheduleSaveChatCartSelection();
+    }
+
+    function updateChatCartSelectedInfo(selectedInfoEl, items) {
+        if (!selectedInfoEl) {
+            return;
+        }
+        const selectedCount = computeChatCartSelectedCount(items);
+        selectedInfoEl.textContent = "已选 " + selectedCount + " 件";
+    }
+
+    function renderChatCartMessageContent(contentEl, cart) {
+        const items = flattenCartItems(cart);
+        chatCartItems = items;
+        initChatCartSelectionIfNeeded(items);
+
+        contentEl.innerHTML = "";
         const title = document.createElement("div");
         title.style.fontWeight = "700";
         title.style.marginBottom = "0.75rem";
         title.textContent = "购物车列表（" + items.length + "项）";
 
+        const toolbar = document.createElement("div");
+        toolbar.style.display = "flex";
+        toolbar.style.alignItems = "center";
+        toolbar.style.justifyContent = "space-between";
+        toolbar.style.gap = "0.75rem";
+        toolbar.style.padding = "0.5rem 0.75rem";
+        toolbar.style.border = "1px solid var(--border-color)";
+        toolbar.style.borderRadius = "0.75rem";
+        toolbar.style.background = "#fff";
+        toolbar.style.marginBottom = "0.75rem";
+
+        const left = document.createElement("label");
+        left.style.display = "flex";
+        left.style.alignItems = "center";
+        left.style.gap = "0.5rem";
+        left.style.cursor = "pointer";
+        const selectAll = document.createElement("input");
+        selectAll.type = "checkbox";
+        selectAll.style.width = "18px";
+        selectAll.style.height = "18px";
+        selectAll.style.accentColor = "var(--primary-color)";
+        const selectAllText = document.createElement("span");
+        selectAllText.style.fontSize = "0.85rem";
+        selectAllText.textContent = "全选";
+        left.appendChild(selectAll);
+        left.appendChild(selectAllText);
+
+        const right = document.createElement("div");
+        right.style.display = "flex";
+        right.style.alignItems = "center";
+        right.style.gap = "0.75rem";
+        const selectedInfo = document.createElement("span");
+        selectedInfo.style.fontSize = "0.85rem";
+        selectedInfo.style.color = "var(--text-secondary)";
+        right.appendChild(selectedInfo);
+        const deleteSelectedBtn = document.createElement("button");
+        deleteSelectedBtn.type = "button";
+        deleteSelectedBtn.textContent = "删除已选";
+        deleteSelectedBtn.style.border = "1px solid var(--border-color)";
+        deleteSelectedBtn.style.background = "#fff";
+        deleteSelectedBtn.style.color = "var(--text-secondary)";
+        deleteSelectedBtn.style.borderRadius = "0.6rem";
+        deleteSelectedBtn.style.padding = "0.35rem 0.6rem";
+        deleteSelectedBtn.style.cursor = "pointer";
+        right.appendChild(deleteSelectedBtn);
+
+        const checkoutBtn = document.createElement("button");
+        checkoutBtn.type = "button";
+        checkoutBtn.textContent = "去结算";
+        checkoutBtn.style.border = "none";
+        checkoutBtn.style.background = "var(--primary-color)";
+        checkoutBtn.style.color = "#fff";
+        checkoutBtn.style.borderRadius = "0.6rem";
+        checkoutBtn.style.padding = "0.35rem 0.75rem";
+        checkoutBtn.style.cursor = "pointer";
+        right.appendChild(checkoutBtn);
+
+        toolbar.appendChild(left);
+        toolbar.appendChild(right);
+
         const wrap = document.createElement("div");
         wrap.style.display = "flex";
         wrap.style.flexDirection = "column";
         wrap.style.gap = "0.75rem";
+
+        function rerenderHeaderState() {
+            syncChatCartSelectAllState(selectAll, items);
+            updateChatCartSelectedInfo(selectedInfo, items);
+        }
+
+        selectAll.addEventListener("change", () => {
+            const checked = selectAll.checked;
+            items.forEach(it => {
+                const key = getCartItemKey(it);
+                setChatCartKeySelected(key, checked);
+            });
+            scheduleSaveChatCartSelection();
+            renderChatCartMessageContent(contentEl, cart);
+        });
+
+        deleteSelectedBtn.addEventListener("click", async () => {
+            if (currentUserId == null) {
+                window.location.href = "/login";
+                return;
+            }
+            const ids = extractSelectedChatCartItemIds(items);
+            if (!ids.length) {
+                alert("请先选择要删除的商品");
+                return;
+            }
+            const { resp, json } = await postChatCartDeleteItems(String(currentUserId), ids);
+            if (!resp.ok || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                const msg = (json && json.message) ? json.message : "删除失败";
+                alert(msg);
+                return;
+            }
+            const fresh = await loadChatCartByUserId(String(currentUserId));
+            if (fresh) {
+                renderChatCartMessageContent(contentEl, fresh);
+                updateHeaderCartBadge(calcCartQuantityTotalFromCart(fresh));
+            }
+        });
+
+        checkoutBtn.addEventListener("click", async () => {
+            if (currentUserId == null) {
+                window.location.href = "/login";
+                return;
+            }
+            const selected = extractSelectedChatCartItemIds(items);
+            if (!selected.length) {
+                alert("请先勾选要下单的商品");
+                return;
+            }
+            try {
+                await saveChatCartSelectionToServer();
+            } catch (e) {
+            }
+            const selectedItems = Array.isArray(items)
+                ? items.filter(it => it && it.id != null && selected.includes(String(it.id)))
+                : [];
+            renderOrderConfirmationInChat(selectedItems);
+        });
 
         if (items.length === 0) {
             const empty = document.createElement("div");
@@ -922,6 +2059,20 @@
                 row.style.border = "1px solid var(--border-color)";
                 row.style.borderRadius = "0.75rem";
                 row.style.background = "#fff";
+                row.style.flexWrap = "wrap";
+
+                const key = getCartItemKey(it);
+                const checkbox = document.createElement("input");
+                checkbox.type = "checkbox";
+                checkbox.style.width = "18px";
+                checkbox.style.height = "18px";
+                checkbox.style.accentColor = "var(--primary-color)";
+                checkbox.checked = isChatCartKeySelected(key);
+                checkbox.addEventListener("change", () => {
+                    setChatCartKeySelected(key, checkbox.checked);
+                    rerenderHeaderState();
+                    scheduleSaveChatCartSelection();
+                });
 
                 const img = document.createElement("img");
                 img.style.width = "54px";
@@ -940,34 +2091,1609 @@
                 const sub = document.createElement("div");
                 sub.style.fontSize = "0.85rem";
                 sub.style.color = "var(--text-secondary)";
-                sub.textContent = "数量：" + (it.quantity != null ? it.quantity : 0) + "  规格：" + (it.model || "—");
-
-                const price = document.createElement("div");
-                price.style.fontWeight = "800";
-                price.style.color = "#EF4444";
-                const p = it.payPrice != null ? it.payPrice : it.price;
-                price.textContent = p != null ? ("¥" + p) : "¥—";
+                sub.textContent = "规格：" + (it.model || "—");
 
                 info.appendChild(name);
                 info.appendChild(sub);
 
+                const qtyWrap = document.createElement("div");
+                qtyWrap.style.display = "flex";
+                qtyWrap.style.flexDirection = "column";
+                qtyWrap.style.alignItems = "flex-end";
+                qtyWrap.style.gap = "0.35rem";
+                qtyWrap.style.flexShrink = "0";
+
+                const qtyControl = document.createElement("div");
+                qtyControl.style.display = "flex";
+                qtyControl.style.alignItems = "center";
+                qtyControl.style.gap = "0.35rem";
+
+                const btnMinus = document.createElement("button");
+                btnMinus.type = "button";
+                btnMinus.textContent = "−";
+                btnMinus.style.width = "28px";
+                btnMinus.style.height = "28px";
+                btnMinus.style.borderRadius = "8px";
+                btnMinus.style.border = "1px solid var(--border-color)";
+                btnMinus.style.background = "#fff";
+                btnMinus.style.cursor = "pointer";
+
+                const qtyInput = document.createElement("input");
+                qtyInput.type = "number";
+                qtyInput.min = "1";
+                qtyInput.value = String(it.quantity != null ? it.quantity : 1);
+                qtyInput.style.width = "54px";
+                qtyInput.style.height = "28px";
+                qtyInput.style.borderRadius = "8px";
+                qtyInput.style.border = "1px solid var(--border-color)";
+                qtyInput.style.padding = "0 0.5rem";
+                qtyInput.style.fontSize = "0.85rem";
+
+                const btnPlus = document.createElement("button");
+                btnPlus.type = "button";
+                btnPlus.textContent = "+";
+                btnPlus.style.width = "28px";
+                btnPlus.style.height = "28px";
+                btnPlus.style.borderRadius = "8px";
+                btnPlus.style.border = "1px solid var(--border-color)";
+                btnPlus.style.background = "#fff";
+                btnPlus.style.cursor = "pointer";
+
+                const p = it.payPrice != null ? it.payPrice : it.price;
+                const price = document.createElement("div");
+                price.style.fontWeight = "800";
+                price.style.color = "#EF4444";
+                price.textContent = p != null ? ("¥" + p) : "¥—";
+
+                const deleteBtn = document.createElement("button");
+                deleteBtn.type = "button";
+                deleteBtn.innerHTML = '<i class="fa-solid fa-trash"></i>';
+                deleteBtn.style.border = "none";
+                deleteBtn.style.background = "#fff";
+                deleteBtn.style.color = "var(--text-secondary)";
+                deleteBtn.style.cursor = "pointer";
+                deleteBtn.style.padding = "0";
+                deleteBtn.style.width = "34px";
+                deleteBtn.style.height = "34px";
+                deleteBtn.style.borderRadius = "10px";
+                deleteBtn.style.display = "flex";
+                deleteBtn.style.alignItems = "center";
+                deleteBtn.style.justifyContent = "center";
+                deleteBtn.style.flexShrink = "0";
+
+                async function applyQuantity(nextQuantity) {
+                    if (currentUserId == null) {
+                        window.location.href = "/login";
+                        return;
+                    }
+                    if (it.id == null) {
+                        alert("无法识别购物车条目ID");
+                        return;
+                    }
+                    const q = Number(nextQuantity);
+                    if (!Number.isFinite(q) || q < 1) {
+                        qtyInput.value = String(it.quantity != null ? it.quantity : 1);
+                        return;
+                    }
+                    btnMinus.disabled = true;
+                    btnPlus.disabled = true;
+                    qtyInput.disabled = true;
+                    try {
+                        const { resp, json } = await postChatCartUpdateQuantity(String(currentUserId), String(it.id), q);
+                        if (!resp.ok || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                            const msg = (json && json.message) ? json.message : "操作失败";
+                            alert(msg);
+                            qtyInput.value = String(it.quantity != null ? it.quantity : 1);
+                            return;
+                        }
+                        const fresh = await loadChatCartByUserId(String(currentUserId));
+                        if (fresh) {
+                            renderChatCartMessageContent(contentEl, fresh);
+                            updateHeaderCartBadge(calcCartQuantityTotalFromCart(fresh));
+                        }
+                    } finally {
+                        btnMinus.disabled = false;
+                        btnPlus.disabled = false;
+                        qtyInput.disabled = false;
+                    }
+                }
+
+                btnMinus.addEventListener("click", (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const cur = Number(qtyInput.value);
+                    const next = Number.isFinite(cur) ? Math.max(1, cur - 1) : 1;
+                    qtyInput.value = String(next);
+                    applyQuantity(next).catch(() => {});
+                });
+
+                btnPlus.addEventListener("click", (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    const cur = Number(qtyInput.value);
+                    const next = Number.isFinite(cur) ? Math.max(1, cur + 1) : 1;
+                    qtyInput.value = String(next);
+                    applyQuantity(next).catch(() => {});
+                });
+
+                qtyInput.addEventListener("keypress", event => {
+                    if (event.key === "Enter") {
+                        event.preventDefault();
+                        event.stopPropagation();
+                        applyQuantity(qtyInput.value).catch(() => {});
+                    }
+                });
+                qtyInput.addEventListener("blur", () => {
+                    applyQuantity(qtyInput.value).catch(() => {});
+                });
+
+                deleteBtn.addEventListener("click", async (event) => {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    if (currentUserId == null) {
+                        window.location.href = "/login";
+                        return;
+                    }
+                    if (it.id == null) {
+                        alert("无法识别购物车条目ID");
+                        return;
+                    }
+                    const { resp, json } = await postChatCartDeleteItems(String(currentUserId), [String(it.id)]);
+                    if (!resp.ok || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                        const msg = (json && json.message) ? json.message : "删除失败";
+                        alert(msg);
+                        return;
+                    }
+                    const itKey = getCartItemKey(it);
+                    if (itKey) {
+                        chatCartSelectedKeys.delete(itKey);
+                        scheduleSaveChatCartSelection();
+                    }
+                    const fresh = await loadChatCartByUserId(String(currentUserId));
+                    if (fresh) {
+                        renderChatCartMessageContent(contentEl, fresh);
+                        updateHeaderCartBadge(calcCartQuantityTotalFromCart(fresh));
+                    }
+                });
+
+                qtyControl.appendChild(btnMinus);
+                qtyControl.appendChild(qtyInput);
+                qtyControl.appendChild(btnPlus);
+                qtyWrap.appendChild(qtyControl);
+                qtyWrap.appendChild(price);
+
+                row.appendChild(checkbox);
                 row.appendChild(img);
                 row.appendChild(info);
-                row.appendChild(price);
+                row.appendChild(qtyWrap);
+                row.appendChild(deleteBtn);
                 wrap.appendChild(row);
             });
         }
 
-        content.appendChild(title);
-        content.appendChild(wrap);
+        rerenderHeaderState();
+        contentEl.appendChild(title);
+        contentEl.appendChild(toolbar);
+        contentEl.appendChild(wrap);
+    }
+
+    function toNumber(value) {
+        if (value == null) {
+            return 0;
+        }
+        if (typeof value === "number" && Number.isFinite(value)) {
+            return value;
+        }
+        if (typeof value === "string" && value.trim()) {
+            const n = Number(value.trim());
+            return Number.isFinite(n) ? n : 0;
+        }
+        return 0;
+    }
+
+    function formatMoney(value) {
+        const n = toNumber(value);
+        return "¥" + n.toFixed(2);
+    }
+
+    function formatDateTime(value) {
+        if (!value && value !== 0) {
+            return "";
+        }
+        function pad2(x) {
+            return String(x).padStart(2, "0");
+        }
+
+        function formatInZone(date) {
+            try {
+                const fmt = new Intl.DateTimeFormat("zh-CN", {
+                    timeZone: "Asia/Shanghai",
+                    year: "numeric",
+                    month: "2-digit",
+                    day: "2-digit",
+                    hour: "2-digit",
+                    minute: "2-digit",
+                    second: "2-digit",
+                    hour12: false
+                });
+                const parts = fmt.formatToParts(date);
+                const bag = {};
+                parts.forEach(p => {
+                    if (p && p.type && p.value != null) {
+                        bag[p.type] = p.value;
+                    }
+                });
+                if (bag.year && bag.month && bag.day && bag.hour && bag.minute && bag.second) {
+                    return `${bag.year}-${bag.month}-${bag.day} ${bag.hour}:${bag.minute}:${bag.second}`;
+                }
+            } catch (e) {
+            }
+            const y = date.getFullYear();
+            const m = pad2(date.getMonth() + 1);
+            const day = pad2(date.getDate());
+            const hh = pad2(date.getHours());
+            const mm = pad2(date.getMinutes());
+            const ss = pad2(date.getSeconds());
+            return `${y}-${m}-${day} ${hh}:${mm}:${ss}`;
+        }
+
+        if (typeof value === "string" && value.trim()) {
+            const s = value.trim();
+            if (/^\d{10,17}$/.test(s)) {
+                const n = Number(s);
+                if (Number.isFinite(n)) {
+                    return formatDateTime(n);
+                }
+            }
+            if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?/.test(s) && !/[zZ]$/.test(s) && !/[+-]\d{2}:?\d{2}$/.test(s)) {
+                const t0 = s.replace("T", " ").replace(/\.\d+/, "");
+                const m = t0.match(/^(\d{4}-\d{2}-\d{2})\s(\d{2}:\d{2})(?::(\d{2}))?/);
+                if (m) {
+                    return `${m[1]} ${m[2]}:${m[3] || "00"}`;
+                }
+            }
+            const ms = Date.parse(s);
+            if (!Number.isNaN(ms)) {
+                return formatInZone(new Date(ms));
+            }
+            const s2 = s.replace(" ", "T");
+            const ms2 = Date.parse(s2);
+            if (!Number.isNaN(ms2)) {
+                return formatInZone(new Date(ms2));
+            }
+            return s;
+        }
+
+        const n = typeof value === "number" ? value : Number(value);
+        if (!Number.isFinite(n)) {
+            return String(value);
+        }
+        const d = new Date(n > 10_000_000_000 ? n : n * 1000);
+        if (Number.isNaN(d.getTime())) {
+            return String(value);
+        }
+        return formatInZone(d);
+    }
+
+    function normalizeOrderStatus(rawStatus, statusName) {
+        const s0 = String(rawStatus == null ? "" : rawStatus).trim();
+        const s1 = String(statusName == null ? "" : statusName).trim();
+        const s = (s1 || s0).toLowerCase();
+        if (!s) {
+            return { tab: "ALL", label: "订单处理中", color: "var(--text-secondary)" };
+        }
+        if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
+            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
+        }
+        if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
+            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)" };
+        }
+        if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
+            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981" };
+        }
+        if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
+            return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
+        }
+        return { tab: "ALL", label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+    }
+
+    function extractOrderItems(order) {
+        const candidates = [
+            order && order.items,
+            order && order.orderItems,
+            order && order.orderItemList,
+            order && order.skuList,
+            order && order.detailList
+        ];
+        for (const c of candidates) {
+            if (Array.isArray(c)) {
+                return c.filter(Boolean);
+            }
+        }
+        return [];
+    }
+
+    function calcOrderQuantityTotal(order) {
+        const items = extractOrderItems(order);
+        const sum = items.reduce((acc, it) => {
+            const q = it && it.quantity != null ? Number(it.quantity) : (it && it.num != null ? Number(it.num) : 0);
+            return acc + (Number.isFinite(q) ? q : 0);
+        }, 0);
+        if (sum > 0) {
+            return sum;
+        }
+        const directCandidates = [
+            order && order.totalQuantity,
+            order && order.productQuantity,
+            order && order.itemCount,
+            order && order.totalCount
+        ];
+        for (const v of directCandidates) {
+            const n = v != null ? Number(v) : 0;
+            if (Number.isFinite(n) && n > 0) {
+                return n;
+            }
+        }
+        return items.length > 0 ? items.length : 0;
+    }
+
+    function extractOrderList(payload) {
+        if (Array.isArray(payload)) {
+            return payload.filter(Boolean);
+        }
+        const obj = payload && typeof payload === "object" ? payload : null;
+        if (!obj) {
+            return [];
+        }
+        const listCandidates = [
+            obj.records,
+            obj.list,
+            obj.rows,
+            obj.data,
+            obj.result
+        ];
+        for (const c of listCandidates) {
+            if (Array.isArray(c)) {
+                return c.filter(Boolean);
+            }
+        }
+        return [];
+    }
+
+    function unwrapDefaultAddressPayload(payload) {
+        if (!payload) {
+            return null;
+        }
+        if (Array.isArray(payload)) {
+            return payload.length ? payload[0] : null;
+        }
+        const obj = payload && typeof payload === "object" ? payload : null;
+        if (!obj) {
+            return null;
+        }
+        const candidates = [
+            obj.defaultAddress,
+            obj.address,
+            obj.data,
+            obj.result,
+            obj.records && Array.isArray(obj.records) ? obj.records[0] : null,
+            obj.list && Array.isArray(obj.list) ? obj.list[0] : null
+        ];
+        for (const c of candidates) {
+            if (c && typeof c === "object") {
+                return c;
+            }
+        }
+        return obj;
+    }
+
+    function normalizeReceiverInfoFromAddress(raw) {
+        const addr = raw && typeof raw === "object" ? raw : null;
+        if (!addr) {
+            return null;
+        }
+        const receiverName = pickFirstString(addr, [
+            "receiverName",
+            "consignee",
+            "name",
+            "contactName",
+            "userName",
+            "deliveryName",
+            "deliveryUserName",
+            "receiveName",
+            "linkMan"
+        ]);
+        const phone = pickFirstString(addr, [
+            "receiverPhone",
+            "mobile",
+            "phone",
+            "tel",
+            "contactPhone",
+            "deliveryPhone",
+            "deliveryMobile",
+            "consigneePhone",
+            "receivePhone",
+            "linkPhone"
+        ]);
+        const fullAddress = pickFirstString(addr, [
+            "fullAddress",
+            "address",
+            "deliveryAddress",
+            "addressDetail",
+            "detailAddress",
+            "deliveryDetail",
+            "detail",
+            "addressLine",
+            "addressLine1"
+        ]);
+        const province = pickFirstString(addr, ["province", "provinceName", "deliveryProvince", "deliveryProvinceName"]);
+        const city = pickFirstString(addr, ["city", "cityName", "deliveryCity", "deliveryCityName"]);
+        const district = pickFirstString(addr, ["district", "districtName", "area", "areaName", "deliveryArea", "deliveryAreaName"]);
+        const street = pickFirstString(addr, ["street", "streetName", "town", "townName"]);
+        const detail = pickFirstString(addr, ["detail", "detailAddress", "addressDetail", "deliveryDetail", "addressLine", "addressLine1"]);
+        const composed = (province + city + district + street + detail).trim();
+        const addressText = fullAddress || composed;
+        if (!receiverName && !phone && !addressText) {
+            return null;
+        }
+        return {
+            receiverName: receiverName || "—",
+            phone: phone || "—",
+            address: addressText || "—"
+        };
+    }
+
+    function extractAddressList(payload) {
+        if (Array.isArray(payload)) {
+            return payload.filter(Boolean);
+        }
+        const obj = payload && typeof payload === "object" ? payload : null;
+        if (!obj) {
+            return [];
+        }
+        const listCandidates = [
+            obj.records,
+            obj.list,
+            obj.rows,
+            obj.data,
+            obj.result,
+            obj.addressList,
+            obj.deliveryAddressList
+        ];
+        for (const c of listCandidates) {
+            if (Array.isArray(c)) {
+                return c.filter(Boolean);
+            }
+            if (c && typeof c === "object") {
+                const nested = extractAddressList(c);
+                if (nested.length) {
+                    return nested;
+                }
+            }
+        }
+        return [];
+    }
+
+    function isDefaultAddress(addr) {
+        if (!addr || typeof addr !== "object") {
+            return false;
+        }
+        const b = pickFirstBoolean(addr, ["isDefault", "defaultFlag", "defaulted", "isDefaultAddress", "isDefaultStatus"]);
+        if (b === true) {
+            return true;
+        }
+        const n = pickFirstNumber(addr, ["isDefault", "defaultFlag", "defaultStatus", "defaultType", "isDefaultStatus"]);
+        return n === 1;
+    }
+
+    function pickDefaultAddress(addresses) {
+        const list = Array.isArray(addresses) ? addresses.filter(Boolean) : [];
+        if (!list.length) {
+            return null;
+        }
+        const found = list.find(isDefaultAddress);
+        return found || list[0];
+    }
+
+    async function fetchDefaultReceiverFromMall(userId) {
+        const uid = Number(userId);
+        if (!Number.isFinite(uid) || uid <= 0) {
+            return null;
+        }
+        const listPaths = [
+            "/api/auth/v1/mobile/deliveryAddress/getUserDeliveryAddressList"
+        ];
+        const queries = [
+            () => `?userId=${encodeURIComponent(String(uid))}`,
+            () => `?uid=${encodeURIComponent(String(uid))}`
+        ];
+
+        for (const path of listPaths) {
+            for (const buildQuery of queries) {
+                try {
+                    const resp = await fetch(buildGatewayUrl(path) + buildQuery(), {
+                        method: "GET",
+                        headers: {
+                            ...buildAuthHeaders()
+                        },
+                        credentials: "include"
+                    });
+                    if (!resp.ok) {
+                        continue;
+                    }
+                    const { json, empty } = await readJsonOrEmpty(resp);
+                    if (empty) {
+                        continue;
+                    }
+                    if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                        continue;
+                    }
+                    const data = unwrapData(json);
+                    const list = extractAddressList(data);
+                    const addr = pickDefaultAddress(list);
+                    const normalized = normalizeReceiverInfoFromAddress(addr);
+                    if (normalized) {
+                        return normalized;
+                    }
+                } catch (e) {
+                }
+            }
+        }
+        return null;
+    }
+
+    async function fetchOrdersFromMall(userId, statusTab, options) {
+        const uid = Number(userId);
+        if (!Number.isFinite(uid) || uid <= 0) {
+            return [];
+        }
+        const paths = [
+            "/api/order/v1/mobile/trade/my/es"
+        ];
+        const pageNo = options && options.pageNo != null ? Number(options.pageNo) : 1;
+        const pageSize = options && options.pageSize != null ? Number(options.pageSize) : 20;
+        const pn = Number.isFinite(pageNo) && pageNo > 0 ? pageNo : 1;
+        const ps = Number.isFinite(pageSize) && pageSize > 0 ? Math.min(pageSize, 100) : 20;
+        const queries = [
+            () => `?page=${encodeURIComponent(String(pn))}&size=${encodeURIComponent(String(ps))}`,
+            () => `?pageNo=${encodeURIComponent(String(pn))}&pageSize=${encodeURIComponent(String(ps))}`,
+            () => `?pageNum=${encodeURIComponent(String(pn))}&pageSize=${encodeURIComponent(String(ps))}`,
+            () => `?current=${encodeURIComponent(String(pn))}&size=${encodeURIComponent(String(ps))}`,
+            () => `?page=${encodeURIComponent(String(pn))}&limit=${encodeURIComponent(String(ps))}`
+        ];
+
+        for (const path of paths) {
+            for (const buildQuery of queries) {
+                try {
+                    const resp = await fetch(buildGatewayUrl(path) + buildQuery(), {
+                        method: "GET",
+                        headers: {
+                            ...buildAuthHeaders()
+                        },
+                        credentials: "include"
+                    });
+                    if (!resp.ok) {
+                        continue;
+                    }
+                    const { json, empty } = await readJsonOrEmpty(resp);
+                    if (empty) {
+                        continue;
+                    }
+                    if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                        continue;
+                    }
+                    const data = unwrapData(json);
+                    const list = extractOrderList(data);
+                    if (list.length) {
+                        return list;
+                    }
+                } catch (e) {
+                }
+            }
+        }
+        return [];
+    }
+
+    function removeExistingAiMessageByKind(kind) {
+        const el = document.querySelector(`.message.ai[data-chat-kind="${kind}"]`);
+        if (el) {
+            el.remove();
+        }
+    }
+
+    function createOrReuseAiMessageByKind(kind, options) {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return null;
+        }
+        removeExistingAiMessageByKind(kind);
+        const message = document.createElement("div");
+        message.className = "message ai";
+        message.dataset.chatKind = kind;
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
         message.appendChild(avatar);
         message.appendChild(content);
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        upsertMessageTimeEl(message, createdAt);
         container.appendChild(message);
+        container.scrollTop = container.scrollHeight;
+        return { message, content, container };
+    }
+
+    function calcSelectedOrderSummary(selectedItems) {
+        const list = Array.isArray(selectedItems) ? selectedItems : [];
+        const totalQuantity = list.reduce((sum, it) => sum + (Number(it && it.quantity != null ? it.quantity : 0) || 0), 0);
+        const originalAmount = list.reduce((sum, it) => {
+            const q = Number(it && it.quantity != null ? it.quantity : 0) || 0;
+            const price = it && it.price != null ? it.price : (it && it.payPrice != null ? it.payPrice : 0);
+            return sum + toNumber(price) * q;
+        }, 0);
+        const payableAmount = list.reduce((sum, it) => {
+            const q = Number(it && it.quantity != null ? it.quantity : 0) || 0;
+            const price = it && it.payPrice != null ? it.payPrice : (it && it.price != null ? it.price : 0);
+            return sum + toNumber(price) * q;
+        }, 0);
+        const discountAmount = Math.max(0, originalAmount - payableAmount);
+        return { totalQuantity, originalAmount, discountAmount, payableAmount };
+    }
+
+    function extractCartItemIdsForOrder(items) {
+        const list = Array.isArray(items) ? items.filter(Boolean) : [];
+        const ids = [];
+        list.forEach(it => {
+            if (it && it.id != null) {
+                const v = String(it.id).trim();
+                if (v) {
+                    ids.push(v);
+                }
+            }
+        });
+        return Array.from(new Set(ids));
+    }
+
+    function extractSubmitPayloadFromConfirmData(data, userId, cartItemIds) {
+        const ids = Array.isArray(cartItemIds) ? cartItemIds.filter(Boolean).map(x => String(x).trim()).filter(Boolean) : [];
+        const submit = {
+            remark: "",
+            items: ids.map(id => ({ shoppingCartId: id, couponId: null }))
+        };
+        if (!data || typeof data !== "object") {
+            return submit;
+        }
+        const candidate = data.orderSubmitDTO || data.orderSubmitDto || data.submitDTO || data.submitDto || data.orderSubmit || data.submit;
+        const payload = (candidate && typeof candidate === "object") ? candidate : data;
+        if (!payload || typeof payload !== "object") {
+            return submit;
+        }
+        const tradeCode = pickFirstString(payload, ["tradeCode", "token", "confirmToken", "tradeToken"]) || pickFirstString(data, ["tradeCode", "token", "confirmToken", "tradeToken"]);
+        if (tradeCode) {
+            submit.tradeCode = tradeCode;
+        }
+        const addr = unwrapDefaultAddressPayload(payload.defaultAddress || data.defaultAddress || payload.address || data.address || payload.deliveryAddress || data.deliveryAddress
+            || (Array.isArray(payload.addressList) && payload.addressList.length ? payload.addressList[0] : null)
+            || (Array.isArray(data.addressList) && data.addressList.length ? data.addressList[0] : null));
+        const deliveryAddressId = (addr ? (pickFirstString(addr, ["deliveryAddressId", "addressId", "id"]) || (addr.id != null ? String(addr.id) : "")) : "")
+            || pickFirstString(payload, ["deliveryAddressId", "addressId"])
+            || pickFirstString(data, ["deliveryAddressId", "addressId"]);
+        if (deliveryAddressId) {
+            submit.deliveryAddressId = String(deliveryAddressId).trim();
+        }
+        const remark = pickFirstString(payload, ["remark"]) || pickFirstString(data, ["remark"]);
+        if (remark) {
+            submit.remark = remark;
+        }
+        if (payload.items && Array.isArray(payload.items) && payload.items.length) {
+            const normalized = payload.items.map(it => {
+                if (!it || typeof it !== "object") {
+                    return null;
+                }
+                const cartId = pickFirstString(it, ["shoppingCartId", "id", "cartItemId", "cartId"]);
+                if (!cartId) {
+                    return null;
+                }
+                const couponId = pickFirstString(it, ["couponId"]);
+                return { shoppingCartId: String(cartId).trim(), couponId: couponId ? String(couponId).trim() : null };
+            }).filter(Boolean);
+            if (normalized.length) {
+                submit.items = normalized;
+            }
+        }
+        return submit;
+    }
+
+    async function submitOrderWithPayload(payload) {
+        try {
+            const resp = await fetch("/api/order/submit", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildAuthHeaders()
+                },
+                credentials: "include",
+                body: JSON.stringify(payload || {})
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                return { ok: false, message: (json && json.message) ? String(json.message) : "提交订单失败，请稍后重试。" };
+            }
+            if (empty) {
+                return { ok: false, message: "提交订单失败，请稍后重试。" };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                const msg = (json && json.message) ? String(json.message) : "提交订单失败，请稍后重试。";
+                return { ok: false, message: msg };
+            }
+            const data = unwrapData(json);
+            return { ok: true, orderNo: data != null ? String(data) : "" };
+        } catch (e) {
+            return { ok: false, message: "提交订单失败，请稍后重试。" };
+        }
+    }
+
+    async function confirmOrderOnServer(userId, items) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return { ok: false, message: "请先登录" };
+        }
+        const cartItemIds = extractCartItemIdsForOrder(items);
+        if (!cartItemIds.length) {
+            return { ok: false, message: "未找到已选商品" };
+        }
+        const confirmReq = {
+            items: cartItemIds.map(id => ({ shoppingCartId: id })),
+            couponIds: []
+        };
+        try {
+            const resp = await fetch("/api/order/confirm", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildAuthHeaders()
+                },
+                credentials: "include",
+                body: JSON.stringify(confirmReq)
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                return { ok: false, message: (json && json.message) ? String(json.message) : "订单确认失败" };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: (json && json.message) ? String(json.message) : "订单确认失败" };
+            }
+            const data = unwrapData(json);
+            return { ok: true, data, submitPayload: extractSubmitPayloadFromConfirmData(data, uid, cartItemIds) };
+        } catch (e) {
+            return { ok: false, message: "订单确认失败" };
+        }
+    }
+
+    function renderOrderConfirmationInChat(selectedItems, options) {
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        const wrap = createOrReuseAiMessageByKind("order-confirm", { createdAt });
+        if (!wrap) {
+            return;
+        }
+        const { content } = wrap;
+        const items = Array.isArray(selectedItems) ? selectedItems.filter(Boolean) : [];
+        const shouldPersist = !(options && options.persist === false);
+        const presetSubmitPayload = options && options.submitPayload ? options.submitPayload : null;
+        const skipConfirmRequest = !!(options && options.skipConfirmRequest === true);
+        chatPendingOrderConfirm = { submitPayload: presetSubmitPayload };
+        if (shouldPersist) {
+            pushChatHistory({ kind: "order-confirm", role: "ai", payload: { selectedItems: items, submitPayload: presetSubmitPayload }, createdAt });
+        }
+        const { totalQuantity, originalAmount, discountAmount, payableAmount } = calcSelectedOrderSummary(items);
+
+        content.innerHTML = "";
+
+        const header = document.createElement("div");
+        header.style.display = "flex";
+        header.style.alignItems = "center";
+        header.style.justifyContent = "space-between";
+        header.style.gap = "0.75rem";
+        header.style.marginBottom = "0.75rem";
+        const title = document.createElement("div");
+        title.style.fontWeight = "800";
+        title.style.fontSize = "1rem";
+        title.textContent = "订单确认";
+        const badge = document.createElement("div");
+        badge.style.fontSize = "0.8rem";
+        badge.style.color = "var(--text-secondary)";
+        badge.textContent = "已选 " + totalQuantity + " 件";
+        header.appendChild(title);
+        header.appendChild(badge);
+
+        const card = document.createElement("div");
+        card.style.border = "1px solid var(--border-color)";
+        card.style.borderRadius = "0.85rem";
+        card.style.background = "#fff";
+        card.style.padding = "0.85rem";
+        card.style.display = "flex";
+        card.style.flexDirection = "column";
+        card.style.gap = "0.75rem";
+
+        const tip = document.createElement("div");
+        tip.id = "chatOrderConfirmTip";
+        tip.style.fontSize = "0.9rem";
+        tip.style.color = "var(--text-secondary)";
+        tip.textContent = "请核对商品信息与金额。是否确认订单？";
+        card.appendChild(tip);
+
+        const receiverCard = document.createElement("div");
+        receiverCard.style.border = "1px solid var(--border-color)";
+        receiverCard.style.borderRadius = "0.75rem";
+        receiverCard.style.padding = "0.75rem";
+        receiverCard.style.display = "flex";
+        receiverCard.style.flexDirection = "column";
+        receiverCard.style.gap = "0.35rem";
+        const receiverTitle = document.createElement("div");
+        receiverTitle.style.fontWeight = "800";
+        receiverTitle.textContent = "收货信息";
+        const userNameEl = document.getElementById("sidebarUserName");
+        const receiverName = userNameEl && userNameEl.textContent ? userNameEl.textContent.trim() : "";
+        const receiverLine1 = document.createElement("div");
+        receiverLine1.style.color = "var(--text-secondary)";
+        receiverLine1.style.fontSize = "0.9rem";
+        receiverLine1.textContent = "收货人：加载中    电话：加载中";
+        const receiverLine2 = document.createElement("div");
+        receiverLine2.style.color = "var(--text-secondary)";
+        receiverLine2.style.fontSize = "0.9rem";
+        receiverLine2.textContent = "地址：加载中";
+        receiverCard.appendChild(receiverTitle);
+        receiverCard.appendChild(receiverLine1);
+        receiverCard.appendChild(receiverLine2);
+        card.appendChild(receiverCard);
+        fetchDefaultReceiverFromMall(currentUserId).then(info => {
+            const wrapEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+            if (!wrapEl) {
+                return;
+            }
+            if (!info) {
+                const nameText = receiverName && receiverName !== "加载中..." ? receiverName : "—";
+                receiverLine1.textContent = "收货人：" + nameText + "    电话：—";
+                receiverLine2.textContent = "地址：请在商城设置默认收货地址";
+                return;
+            }
+            receiverLine1.textContent = "收货人：" + (info.receiverName || "—") + "    电话：" + (info.phone || "—");
+            receiverLine2.textContent = "地址：" + (info.address || "—");
+        }).catch(() => {
+            const nameText = receiverName && receiverName !== "加载中..." ? receiverName : "—";
+            receiverLine1.textContent = "收货人：" + nameText + "    电话：—";
+            receiverLine2.textContent = "地址：请在商城设置默认收货地址";
+        });
+
+        const listWrap = document.createElement("div");
+        listWrap.style.display = "flex";
+        listWrap.style.flexDirection = "column";
+        listWrap.style.gap = "0.65rem";
+
+        if (!items.length) {
+            const empty = document.createElement("div");
+            empty.style.textAlign = "center";
+            empty.style.color = "var(--text-secondary)";
+            empty.textContent = "未找到已选商品，请返回购物车重新勾选";
+            listWrap.appendChild(empty);
+        } else {
+            items.forEach(it => {
+                const row = document.createElement("div");
+                row.style.display = "flex";
+                row.style.alignItems = "center";
+                row.style.gap = "0.75rem";
+                row.style.border = "1px solid var(--border-color)";
+                row.style.borderRadius = "0.75rem";
+                row.style.padding = "0.65rem";
+                row.style.background = "#fff";
+
+                const img = document.createElement("img");
+                img.style.width = "48px";
+                img.style.height = "48px";
+                img.style.borderRadius = "10px";
+                img.style.objectFit = "cover";
+                img.src = it.cover || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80";
+
+                const info = document.createElement("div");
+                info.style.flex = "1";
+                const name = document.createElement("div");
+                name.style.fontWeight = "800";
+                name.textContent = it.productName || it.productId || "商品";
+                const spec = document.createElement("div");
+                spec.style.fontSize = "0.85rem";
+                spec.style.color = "var(--text-secondary)";
+                spec.textContent = "规格：" + (it.model || "—");
+                info.appendChild(name);
+                info.appendChild(spec);
+
+                const right = document.createElement("div");
+                right.style.display = "flex";
+                right.style.flexDirection = "column";
+                right.style.alignItems = "flex-end";
+                right.style.gap = "0.2rem";
+                const qty = document.createElement("div");
+                qty.style.fontSize = "0.85rem";
+                qty.style.color = "var(--text-secondary)";
+                qty.textContent = "×" + String(it.quantity != null ? it.quantity : 1);
+                const priceRaw = it && it.payPrice != null ? it.payPrice : (it && it.price != null ? it.price : null);
+                const price = document.createElement("div");
+                price.style.fontWeight = "900";
+                price.style.color = "#EF4444";
+                price.textContent = priceRaw != null ? formatMoney(priceRaw) : "¥—";
+                right.appendChild(price);
+                right.appendChild(qty);
+
+                row.appendChild(img);
+                row.appendChild(info);
+                row.appendChild(right);
+                listWrap.appendChild(row);
+            });
+        }
+
+        const summary = document.createElement("div");
+        summary.style.display = "flex";
+        summary.style.flexDirection = "column";
+        summary.style.gap = "0.35rem";
+        summary.style.paddingTop = "0.5rem";
+        summary.style.borderTop = "1px dashed var(--border-color)";
+
+        function makeSummaryRow(label, valueText, isHighlight) {
+            const row = document.createElement("div");
+            row.style.display = "flex";
+            row.style.justifyContent = "space-between";
+            row.style.alignItems = "center";
+            const l = document.createElement("div");
+            l.style.color = "var(--text-secondary)";
+            l.style.fontSize = "0.9rem";
+            l.textContent = label;
+            const v = document.createElement("div");
+            v.style.fontWeight = isHighlight ? "900" : "700";
+            v.style.color = isHighlight ? "#EF4444" : "var(--text-primary)";
+            v.textContent = valueText;
+            row.appendChild(l);
+            row.appendChild(v);
+            return row;
+        }
+
+        summary.appendChild(makeSummaryRow("商品金额", formatMoney(originalAmount), false));
+        summary.appendChild(makeSummaryRow("优惠金额", discountAmount > 0 ? ("-" + formatMoney(discountAmount)) : formatMoney(0), false));
+        summary.appendChild(makeSummaryRow("实付金额", formatMoney(payableAmount), true));
+
+        const actions = document.createElement("div");
+        actions.style.display = "flex";
+        actions.style.justifyContent = "flex-end";
+        actions.style.gap = "0.65rem";
+        const cancelBtn = document.createElement("button");
+        cancelBtn.id = "chatOrderConfirmCancelBtn";
+        cancelBtn.type = "button";
+        cancelBtn.textContent = "取消";
+        cancelBtn.style.border = "1px solid var(--border-color)";
+        cancelBtn.style.background = "#fff";
+        cancelBtn.style.color = "var(--text-secondary)";
+        cancelBtn.style.borderRadius = "0.7rem";
+        cancelBtn.style.padding = "0.5rem 0.9rem";
+        cancelBtn.style.cursor = "pointer";
+
+        const confirmBtn = document.createElement("button");
+        confirmBtn.id = "chatOrderConfirmSubmitBtn";
+        confirmBtn.type = "button";
+        confirmBtn.textContent = "确认中...";
+        confirmBtn.style.border = "none";
+        confirmBtn.style.background = "var(--primary-color)";
+        confirmBtn.style.color = "#fff";
+        confirmBtn.style.borderRadius = "0.7rem";
+        confirmBtn.style.padding = "0.5rem 0.9rem";
+        confirmBtn.style.cursor = "pointer";
+        confirmBtn.disabled = true;
+
+        actions.appendChild(cancelBtn);
+        actions.appendChild(confirmBtn);
+
+        card.appendChild(listWrap);
+        card.appendChild(summary);
+        card.appendChild(actions);
+
+        content.appendChild(header);
+        content.appendChild(card);
+
+        if (skipConfirmRequest && presetSubmitPayload) {
+            tip.textContent = "请核对商品信息与金额。是否确认订单？";
+            confirmBtn.textContent = "确认下单";
+            confirmBtn.disabled = false;
+        } else if (skipConfirmRequest) {
+            confirmBtn.textContent = "确认下单";
+            confirmBtn.disabled = true;
+        } else {
+            confirmOrderOnServer(currentUserId, items).then(result => {
+                const wrapEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+                if (!wrapEl) {
+                    return;
+                }
+                if (!result || !result.ok) {
+                    const msg = result && result.message ? String(result.message) : "订单确认失败";
+                    tip.textContent = msg;
+                    confirmBtn.textContent = "确认下单";
+                    confirmBtn.disabled = true;
+                    return;
+                }
+                if (chatPendingOrderConfirm) {
+                    chatPendingOrderConfirm.submitPayload = result && result.submitPayload ? result.submitPayload : null;
+                }
+                if (shouldPersist) {
+                    pushChatHistory({
+                        kind: "order-confirm",
+                        role: "ai",
+                        payload: { selectedItems: items, submitPayload: result && result.submitPayload ? result.submitPayload : null },
+                        createdAt
+                    });
+                }
+                tip.textContent = "请核对商品信息与金额。是否确认订单？";
+                confirmBtn.textContent = "确认下单";
+                confirmBtn.disabled = false;
+            }).catch(() => {
+                confirmBtn.textContent = "确认下单";
+                confirmBtn.disabled = true;
+                tip.textContent = "订单确认失败";
+            });
+        }
+
+        cancelBtn.addEventListener("click", () => {
+            removeExistingAiMessageByKind("order-confirm");
+            clearChatPendingOrderConfirm();
+            addMessage("已取消下单，如需继续请在购物车重新选择商品。", "ai");
+        });
+
+        confirmBtn.addEventListener("click", async () => {
+            if (currentUserId == null) {
+                window.location.href = "/login";
+                return;
+            }
+            if (!items.length) {
+                alert("未找到已选商品");
+                return;
+            }
+            await submitPendingOrderConfirm();
+        });
+    }
+
+    function renderOrderListMessageContent(contentEl, orders) {
+        const list = Array.isArray(orders) ? orders.filter(Boolean) : [];
+        let cachedOrders = list;
+        let activeTab = "ALL";
+        let keyword = "";
+        const displayPageSize = 5;
+        let currentPageNo = 1;
+
+        contentEl.innerHTML = "";
+        const header = document.createElement("div");
+        header.style.display = "flex";
+        header.style.alignItems = "center";
+        header.style.justifyContent = "space-between";
+        header.style.gap = "0.75rem";
+        header.style.marginBottom = "0.75rem";
+        const title = document.createElement("div");
+        title.style.fontWeight = "800";
+        title.style.fontSize = "1rem";
+        title.textContent = "订单列表";
+        const refreshBtn = document.createElement("button");
+        refreshBtn.type = "button";
+        refreshBtn.textContent = "刷新";
+        refreshBtn.style.border = "1px solid var(--border-color)";
+        refreshBtn.style.background = "#fff";
+        refreshBtn.style.color = "var(--text-secondary)";
+        refreshBtn.style.borderRadius = "0.6rem";
+        refreshBtn.style.padding = "0.35rem 0.6rem";
+        refreshBtn.style.cursor = "pointer";
+        header.appendChild(title);
+        header.appendChild(refreshBtn);
+
+        const tabs = [
+            { key: "ALL", label: "全部" },
+            { key: "WAIT_PAY", label: "待付款" },
+            { key: "WAIT_DELIVERY", label: "待发货" },
+            { key: "WAIT_RECEIVE", label: "待收货" },
+            { key: "FINISHED", label: "已完成" }
+        ];
+        const tabRow = document.createElement("div");
+        tabRow.style.display = "flex";
+        tabRow.style.flexWrap = "wrap";
+        tabRow.style.gap = "0.5rem";
+        tabRow.style.marginBottom = "0.75rem";
+
+        const searchRow = document.createElement("div");
+        searchRow.style.display = "flex";
+        searchRow.style.gap = "0.5rem";
+        searchRow.style.marginBottom = "0.75rem";
+        const input = document.createElement("input");
+        input.type = "text";
+        input.placeholder = "搜索订单号或商品名";
+        input.style.flex = "1";
+        input.style.border = "1px solid var(--border-color)";
+        input.style.borderRadius = "0.65rem";
+        input.style.padding = "0.5rem 0.75rem";
+        input.style.fontSize = "0.9rem";
+        const searchBtn = document.createElement("button");
+        searchBtn.type = "button";
+        searchBtn.textContent = "搜索";
+        searchBtn.style.border = "none";
+        searchBtn.style.background = "var(--primary-color)";
+        searchBtn.style.color = "#fff";
+        searchBtn.style.borderRadius = "0.65rem";
+        searchBtn.style.padding = "0.5rem 0.85rem";
+        searchBtn.style.cursor = "pointer";
+        searchRow.appendChild(input);
+        searchRow.appendChild(searchBtn);
+
+        const listEl = document.createElement("div");
+        listEl.style.display = "flex";
+        listEl.style.flexDirection = "column";
+        listEl.style.gap = "0.75rem";
+
+        const pagerRow = document.createElement("div");
+        pagerRow.style.display = "flex";
+        pagerRow.style.alignItems = "center";
+        pagerRow.style.justifyContent = "space-between";
+        pagerRow.style.gap = "0.75rem";
+        pagerRow.style.marginTop = "0.75rem";
+
+        const pagerLeft = document.createElement("div");
+        pagerLeft.style.color = "var(--text-secondary)";
+        pagerLeft.style.fontSize = "0.85rem";
+        pagerLeft.textContent = `每页 ${displayPageSize} 条`;
+
+        const pagerRight = document.createElement("div");
+        pagerRight.style.display = "flex";
+        pagerRight.style.alignItems = "center";
+        pagerRight.style.gap = "0.5rem";
+
+        const prevBtn = document.createElement("button");
+        prevBtn.type = "button";
+        prevBtn.textContent = "上一页";
+        prevBtn.style.border = "1px solid var(--border-color)";
+        prevBtn.style.background = "#fff";
+        prevBtn.style.color = "var(--text-secondary)";
+        prevBtn.style.borderRadius = "0.6rem";
+        prevBtn.style.padding = "0.35rem 0.6rem";
+        prevBtn.style.cursor = "pointer";
+
+        const pageInfo = document.createElement("div");
+        pageInfo.style.color = "var(--text-secondary)";
+        pageInfo.style.fontSize = "0.85rem";
+        pageInfo.style.minWidth = "6.5rem";
+        pageInfo.style.textAlign = "center";
+
+        const nextBtn = document.createElement("button");
+        nextBtn.type = "button";
+        nextBtn.textContent = "下一页";
+        nextBtn.style.border = "1px solid var(--border-color)";
+        nextBtn.style.background = "#fff";
+        nextBtn.style.color = "var(--text-secondary)";
+        nextBtn.style.borderRadius = "0.6rem";
+        nextBtn.style.padding = "0.35rem 0.6rem";
+        nextBtn.style.cursor = "pointer";
+
+        pagerRight.appendChild(prevBtn);
+        pagerRight.appendChild(pageInfo);
+        pagerRight.appendChild(nextBtn);
+        pagerRow.appendChild(pagerLeft);
+        pagerRow.appendChild(pagerRight);
+
+        function applyTabStyle(btn, isActive) {
+            btn.style.border = "1px solid var(--border-color)";
+            btn.style.background = isActive ? "var(--primary-color)" : "#fff";
+            btn.style.color = isActive ? "#fff" : "var(--text-secondary)";
+            btn.style.borderRadius = "999px";
+            btn.style.padding = "0.35rem 0.7rem";
+            btn.style.cursor = "pointer";
+            btn.style.fontSize = "0.85rem";
+        }
+
+        const tabButtons = new Map();
+        tabs.forEach(t => {
+            const btn = document.createElement("button");
+            btn.type = "button";
+            btn.textContent = t.label;
+            applyTabStyle(btn, t.key === activeTab);
+            btn.addEventListener("click", () => {
+                activeTab = t.key;
+                tabButtons.forEach((b, k) => applyTabStyle(b, k === activeTab));
+                currentPageNo = 1;
+                renderList();
+            });
+            tabButtons.set(t.key, btn);
+            tabRow.appendChild(btn);
+        });
+
+        function filterOrders() {
+            const all = Array.isArray(cachedOrders) ? cachedOrders : [];
+            let filtered = all;
+            if (activeTab !== "ALL") {
+                filtered = filtered.filter(o => {
+                    const statusRaw = pickFirstString(o, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+                    const statusCode = pickFirstString(o, ["status", "orderStatus", "state"]);
+                    const st = normalizeOrderStatus(statusCode, statusRaw);
+                    return st.tab === activeTab;
+                });
+            }
+            const q = String(keyword || "").trim().toLowerCase();
+            if (q) {
+                filtered = filtered.filter(o => {
+                    const orderNo = pickFirstString(o, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]).toLowerCase();
+                    if (orderNo && orderNo.includes(q)) {
+                        return true;
+                    }
+                    const items = extractOrderItems(o);
+                    return items.some(it => {
+                        const name = pickFirstString(it, ["productName", "skuName", "name", "title"]).toLowerCase();
+                        return name && name.includes(q);
+                    });
+                });
+            }
+            return filtered;
+        }
+
+        function renderList() {
+            const filtered = filterOrders();
+            listEl.innerHTML = "";
+            if (!filtered.length) {
+                const empty = document.createElement("div");
+                empty.style.padding = "1rem";
+                empty.style.textAlign = "center";
+                empty.style.color = "var(--text-secondary)";
+                empty.textContent = "暂无订单";
+                listEl.appendChild(empty);
+                pagerRow.style.display = "none";
+                return;
+            }
+            const totalPages = Math.max(1, Math.ceil(filtered.length / displayPageSize));
+            if (currentPageNo > totalPages) {
+                currentPageNo = totalPages;
+            }
+            if (currentPageNo < 1) {
+                currentPageNo = 1;
+            }
+            const start = (currentPageNo - 1) * displayPageSize;
+            const pageList = filtered.slice(start, start + displayPageSize);
+            pageInfo.textContent = `第 ${currentPageNo} / ${totalPages} 页`;
+            prevBtn.disabled = currentPageNo <= 1;
+            nextBtn.disabled = currentPageNo >= totalPages;
+            prevBtn.style.opacity = prevBtn.disabled ? "0.6" : "1";
+            nextBtn.style.opacity = nextBtn.disabled ? "0.6" : "1";
+            pagerRow.style.display = "flex";
+
+            pageList.forEach(order => {
+                const rawOrderCode = pickFirstString(order, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]);
+                const rawOrderId = pickFirstString(order, ["orderId", "id"]);
+                const orderNo = rawOrderCode || rawOrderId || "—";
+                const createdAt = pickFirstString(order, ["createTime", "createdTime", "createAt", "createdAt", "payTime", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "orderTime"]);
+                const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+                const statusCode = pickFirstString(order, ["status", "orderStatus", "state"]);
+                const st = normalizeOrderStatus(statusCode, statusName);
+                const totalAmount = pickFirstNumber(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
+                const payType = pickFirstString(order, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
+                const items = extractOrderItems(order);
+                const quantityTotal = calcOrderQuantityTotal(order);
+                const firstItem = items.length ? items[0] : (order && order.item ? order.item : null);
+                const title = pickFirstString(firstItem, ["productName", "skuName", "name", "title"])
+                    || pickFirstString(order, ["productName", "skuName", "name", "title"])
+                    || "—";
+                const meta = pickFirstString(firstItem, ["skuSpec", "spec", "model", "attr", "attrs", "spData"])
+                    || pickFirstString(order, ["skuSpec", "spec", "model", "attr", "attrs", "spData"])
+                    || "";
+                const cover = pickFirstString(firstItem, ["pic", "image", "img", "cover", "coverUrl", "productPic"])
+                    || pickFirstString(order, ["pic", "image", "img", "cover", "coverUrl", "productPic"])
+                    || "";
+
+                const detailQuery = new URLSearchParams();
+                if (rawOrderCode) {
+                    detailQuery.set("code", rawOrderCode);
+                }
+                const detailUrl = detailQuery.toString() ? (`/orders/detail?${detailQuery.toString()}`) : "";
+
+                const card = document.createElement("div");
+                card.style.border = "1px solid var(--border-color)";
+                card.style.borderRadius = "0.85rem";
+                card.style.background = "#fff";
+                card.style.overflow = "hidden";
+
+                const top = document.createElement("div");
+                top.style.display = "flex";
+                top.style.justifyContent = "space-between";
+                top.style.gap = "0.75rem";
+                top.style.padding = "0.75rem 0.85rem";
+                top.style.borderBottom = "1px solid var(--border-color)";
+                const topLeft = document.createElement("div");
+                topLeft.textContent = "订单号：" + orderNo;
+                const topRight = document.createElement("div");
+                topRight.style.textAlign = "right";
+                topRight.innerHTML = `${escapeHtml(formatDateTime(createdAt) || "—")} <span style="margin-left:0.5rem; font-weight:700; color:${escapeHtml(st.color)};">${escapeHtml(st.label)}</span>`;
+                top.appendChild(topLeft);
+                top.appendChild(topRight);
+
+                const mid = document.createElement("div");
+                mid.style.display = "flex";
+                mid.style.alignItems = "center";
+                mid.style.gap = "0.75rem";
+                mid.style.padding = "0.75rem 0.85rem";
+                const coverEl = (() => {
+                    if (cover) {
+                        const img = document.createElement("img");
+                        img.src = cover;
+                        img.alt = title;
+                        img.style.width = "54px";
+                        img.style.height = "54px";
+                        img.style.borderRadius = "12px";
+                        img.style.objectFit = "cover";
+                        return img;
+                    }
+                    const placeholder = document.createElement("div");
+                    placeholder.style.width = "54px";
+                    placeholder.style.height = "54px";
+                    placeholder.style.borderRadius = "12px";
+                    placeholder.style.background = "#F3F4F6";
+                    placeholder.style.display = "flex";
+                    placeholder.style.alignItems = "center";
+                    placeholder.style.justifyContent = "center";
+                    placeholder.style.color = "var(--text-secondary)";
+                    placeholder.textContent = "—";
+                    return placeholder;
+                })();
+                const info = document.createElement("div");
+                info.style.flex = "1";
+                const nameEl = document.createElement("div");
+                nameEl.style.fontWeight = "800";
+                nameEl.textContent = title;
+                const metaEl = document.createElement("div");
+                metaEl.style.fontSize = "0.85rem";
+                metaEl.style.color = "var(--text-secondary)";
+                metaEl.textContent = meta || "—";
+                info.appendChild(nameEl);
+                info.appendChild(metaEl);
+                const amountEl = document.createElement("div");
+                amountEl.style.textAlign = "right";
+                amountEl.innerHTML = `<div style="font-weight:900;">${escapeHtml(formatMoney(totalAmount))}</div><div style="font-size:0.8rem; color:var(--text-secondary);">${escapeHtml(payType)}${quantityTotal > 0 ? (" · 共" + escapeHtml(String(quantityTotal)) + "件") : ""}</div>`;
+                mid.appendChild(coverEl);
+                mid.appendChild(info);
+                mid.appendChild(amountEl);
+
+                const footer = document.createElement("div");
+                footer.style.display = "flex";
+                footer.style.justifyContent = "flex-end";
+                footer.style.gap = "0.65rem";
+                footer.style.padding = "0.75rem 0.85rem";
+                footer.style.borderTop = "1px solid var(--border-color)";
+                const detailBtn = document.createElement("button");
+                detailBtn.type = "button";
+                detailBtn.textContent = "查看详情";
+                detailBtn.style.border = "1px solid var(--border-color)";
+                detailBtn.style.background = "#fff";
+                detailBtn.style.color = "var(--text-secondary)";
+                detailBtn.style.borderRadius = "0.6rem";
+                detailBtn.style.padding = "0.4rem 0.8rem";
+                detailBtn.style.cursor = "pointer";
+                detailBtn.addEventListener("click", () => {
+                    if (!detailUrl) {
+                        alert("该订单缺少 code，无法查看详情");
+                        return;
+                    }
+                    window.location.href = detailUrl;
+                });
+                const buyAgainBtn = document.createElement("button");
+                buyAgainBtn.type = "button";
+                buyAgainBtn.textContent = "再买一单";
+                buyAgainBtn.style.border = "none";
+                buyAgainBtn.style.background = "var(--primary-color)";
+                buyAgainBtn.style.color = "#fff";
+                buyAgainBtn.style.borderRadius = "0.6rem";
+                buyAgainBtn.style.padding = "0.4rem 0.8rem";
+                buyAgainBtn.style.cursor = "pointer";
+                buyAgainBtn.addEventListener("click", () => window.location.href = "/recommendations");
+                footer.appendChild(detailBtn);
+                footer.appendChild(buyAgainBtn);
+
+                card.appendChild(top);
+                card.appendChild(mid);
+                card.appendChild(footer);
+                listEl.appendChild(card);
+            });
+        }
+
+        function applyKeyword(next) {
+            keyword = String(next || "").trim();
+            currentPageNo = 1;
+            renderList();
+        }
+
+        input.addEventListener("keypress", (event) => {
+            if (event.key === "Enter") {
+                applyKeyword(input.value);
+            }
+        });
+        searchBtn.addEventListener("click", () => applyKeyword(input.value));
+
+        refreshBtn.addEventListener("click", async () => {
+            if (currentUserId == null) {
+                window.location.href = "/login";
+                return;
+            }
+            refreshBtn.disabled = true;
+            refreshBtn.textContent = "刷新中...";
+            try {
+                const preloadTarget = 50;
+                const fetchPageSize = 50;
+                let page = 1;
+                const collected = [];
+                const seen = new Set();
+                for (let i = 0; i < 20; i += 1) {
+                    const beforeCount = collected.length;
+                    const batch = await fetchOrdersFromMall(currentUserId, "ALL", { pageNo: page, pageSize: fetchPageSize });
+                    if (!batch.length) {
+                        break;
+                    }
+                    batch.forEach(o => {
+                        const key = pickFirstString(o, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn", "orderId", "id"]);
+                        const k = key || JSON.stringify(o);
+                        if (!seen.has(k)) {
+                            seen.add(k);
+                            collected.push(o);
+                        }
+                    });
+                    if (collected.length >= preloadTarget || batch.length < 5 || collected.length === beforeCount) {
+                        break;
+                    }
+                    page += 1;
+                }
+                cachedOrders = collected;
+                currentPageNo = 1;
+                renderList();
+            } finally {
+                refreshBtn.disabled = false;
+                refreshBtn.textContent = "刷新";
+            }
+        });
+
+        prevBtn.addEventListener("click", () => {
+            if (currentPageNo > 1) {
+                currentPageNo -= 1;
+                renderList();
+            }
+        });
+        nextBtn.addEventListener("click", () => {
+            currentPageNo += 1;
+            renderList();
+        });
+
+        contentEl.appendChild(header);
+        contentEl.appendChild(tabRow);
+        contentEl.appendChild(searchRow);
+        contentEl.appendChild(listEl);
+        contentEl.appendChild(pagerRow);
+        renderList();
+    }
+
+    async function renderOrdersInChatByUserId(userId) {
+        if (userId == null) {
+            return;
+        }
+        const createdAt = new Date().toISOString();
+        const wrap = createOrReuseAiMessageByKind("order-list", { createdAt });
+        if (!wrap) {
+            return;
+        }
+        const { content } = wrap;
+        content.innerHTML = "<div style=\"padding:0.75rem; color:var(--text-secondary);\">订单加载中...</div>";
+        const preloadTarget = 50;
+        const fetchPageSize = 50;
+        let page = 1;
+        const collected = [];
+        const seen = new Set();
+        for (let i = 0; i < 20; i += 1) {
+            const beforeCount = collected.length;
+            const batch = await fetchOrdersFromMall(userId, "ALL", { pageNo: page, pageSize: fetchPageSize });
+            if (!batch.length) {
+                break;
+            }
+            batch.forEach(o => {
+                const key = pickFirstString(o, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn", "orderId", "id"]);
+                const k = key || JSON.stringify(o);
+                if (!seen.has(k)) {
+                    seen.add(k);
+                    collected.push(o);
+                }
+            });
+            if (collected.length >= preloadTarget || batch.length < 5 || collected.length === beforeCount) {
+                break;
+            }
+            page += 1;
+        }
+        renderOrderListMessageContent(content, collected);
+        pushChatHistory({ kind: "order-list", role: "ai", payload: { orders: collected }, createdAt });
+    }
+
+    function renderCartInChat(cart, options) {
+        const container = document.getElementById("chat-messages");
+        if (!container) {
+            return;
+        }
+        const forceNew = !!(options && options.forceNew === true);
+
+        function findExisting() {
+            const byId = container.querySelector("#chat-cart-message");
+            if (byId) {
+                return byId;
+            }
+            const tagged = container.querySelectorAll('.message.ai[data-chat-kind="cart"]');
+            if (tagged && tagged.length) {
+                return tagged[tagged.length - 1];
+            }
+            const messages = container.querySelectorAll(".message.ai");
+            for (let i = messages.length - 1; i >= 0; i -= 1) {
+                const m = messages[i];
+                const c = m ? m.querySelector(".message-content") : null;
+                const text = c ? (c.textContent || "") : "";
+                if (text.includes("购物车列表（") || text.includes("购物车暂无商品")) {
+                    m.id = "chat-cart-message";
+                    m.dataset.chatKind = "cart";
+                    return m;
+                }
+            }
+            return null;
+        }
+
+        let message = null;
+        if (!forceNew) {
+            message = findExisting();
+        }
+        if (!message) {
+            message = document.createElement("div");
+            message.className = "message ai";
+            message.id = "chat-cart-message";
+            message.dataset.chatKind = "cart";
+            const avatar = document.createElement("div");
+            avatar.className = "message-avatar";
+            avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+            const content = document.createElement("div");
+            content.className = "message-content";
+            message.appendChild(avatar);
+            message.appendChild(content);
+            container.appendChild(message);
+        } else {
+            container.appendChild(message);
+        }
+        const candidates = container.querySelectorAll(".message.ai");
+        candidates.forEach(m => {
+            if (!m || m === message) {
+                return;
+            }
+            if (m.id === "chat-cart-message") {
+                m.remove();
+                return;
+            }
+            if (m.dataset && m.dataset.chatKind === "cart") {
+                m.remove();
+                return;
+            }
+            const c = m.querySelector(".message-content");
+            const text = c ? (c.textContent || "") : "";
+            if (text.includes("购物车列表（") || text.includes("购物车暂无商品")) {
+                m.remove();
+            }
+        });
+        const content = message.querySelector(".message-content");
+        if (content) {
+            renderChatCartMessageContent(content, cart);
+        }
         container.scrollTop = container.scrollHeight;
         updateHeaderCartBadge(calcCartQuantityTotalFromCart(cart));
         const shouldPersist = !(options && options.persist === false);
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        upsertMessageTimeEl(message, createdAt);
         if (shouldPersist) {
-            pushChatHistory({ kind: "cart", cart: cart || null });
+            pushChatHistory({ kind: "cart", cart: cart || null, createdAt });
         }
     }
 
@@ -1003,8 +3729,16 @@
 
     document.addEventListener("DOMContentLoaded", async () => {
         await initSidebarUserProfile();
-        restoreChatFromHistory();
+        try {
+            const sid = localStorage.getItem(chatSessionStorageKey);
+            if (sid) {
+                chatSessionId = sid;
+            }
+        } catch (e) {
+        }
+        await restoreChatFromHistory();
         syncExistingUserMessageAvatars();
+        initChatCopyOnDblClick();
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {
@@ -1012,13 +3746,6 @@
                     window.location.href = "/recommendations";
                 }
             });
-        }
-        try {
-            const sid = localStorage.getItem(chatSessionStorageKey);
-            if (sid) {
-                chatSessionId = sid;
-            }
-        } catch (e) {
         }
         await ensureSession();
     });

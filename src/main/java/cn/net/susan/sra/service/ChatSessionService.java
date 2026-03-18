@@ -23,6 +23,17 @@ public class ChatSessionService {
         return s;
     }
 
+    public ChatSession createSessionWithId(String sessionId) {
+        String id = sessionId != null ? sessionId : UUID.randomUUID().toString();
+        return sessions.computeIfAbsent(id, k -> {
+            ChatSession s = new ChatSession();
+            s.setSessionId(k);
+            s.setCreatedAt(Instant.now());
+            s.setMessageCount(0);
+            return s;
+        });
+    }
+
     public Optional<ChatSession> findSession(String sessionId) {
         return Optional.ofNullable(sessions.get(sessionId));
     }

@@ -16,7 +16,7 @@ public class AuthWebMvcConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(new LoginRequiredInterceptor())
-                .addPathPatterns("/chat", "/orders", "/cart", "/pay", "/favorites", "/recommendations")
+                .addPathPatterns("/chat", "/orders/**", "/cart", "/pay", "/favorites", "/recommendations")
                 .excludePathPatterns("/login");
     }
 

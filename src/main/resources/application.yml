@@ -4,6 +4,13 @@ server:
 sra:
   gateway:
     base-url: ${SUSAN_MALL_GATEWAY_BASE_URL:http://localhost:8020}
+  order:
+    create-paths:
+      - ${SUSAN_MALL_ORDER_CREATE_PATH:/v1/order/createOrder}
+      - /v1/order/submit
+      - /v1/order/create
+    list-paths:
+      - ${SUSAN_MALL_ORDER_LIST_PATH:/api/order/v1/mobile/trade/my/es}
   task:
     sync-products:
       cron: "0 0/3 * * * ?"
@@ -72,6 +79,8 @@ spring:
             url: http://localhost:8023
           userFeignClient:
             url: http://localhost:8024 # 假设用户服务运行在 8024 端口，请根据实际情况修改
+          orderFeignClient:
+            url: ${SUSAN_MALL_GATEWAY_BASE_URL:http://localhost:8020}
 #          # 保留服务名配置以防万一
 #          mall-product-api:
 #            url: http://localhost:8023
@@ -81,6 +90,14 @@ spring:
       port: 6379
       password: susan123
       database: 2
+    mongodb:
+      host: ${SRA_MONGODB_HOST:117.72.88.11}
+      port: ${SRA_MONGODB_PORT:27017}
+      auto-index-creation: true
+      database: ${SRA_MONGODB_DATABASE:sra_memory}
+      authentication-database: ${SRA_MONGODB_AUTH_DATABASE:admin}
+      username: ${SRA_MONGODB_USERNAME:mongodb}
+      password: ${SRA_MONGODB_PASSWORD:susan123}
   datasource:
     url: jdbc:postgresql://localhost:5432/sra_vector_store
     username: postgres

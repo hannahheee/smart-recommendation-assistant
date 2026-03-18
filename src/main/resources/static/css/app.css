@@ -574,6 +574,16 @@ body {
     background-color: #4338CA;
 }
 
+.btn-add-cart.btn-added {
+    background-color: var(--border-color);
+    color: var(--text-secondary);
+    cursor: not-allowed;
+}
+
+.btn-add-cart.btn-added:hover {
+    background-color: var(--border-color);
+}
+
 .suggestion-chips {
     display: flex;
     gap: 0.5rem;

@@ -121,7 +121,7 @@
                     <span>合计</span>
                     <span id="cartFinalMoney">¥0.00</span>
                 </div>
-                <button style="width: 100%; background: var(--primary-color); color: white; border: none; padding: 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer;" onclick="window.location.href='/pay'">立即结算</button>
+                <button style="width: 100%; background: var(--primary-color); color: white; border: none; padding: 1rem; border-radius: 0.5rem; font-weight: 600; cursor: pointer;" onclick="submitOrderFromSelection()">立即结算</button>
             </div>
         </div>
     </div>
@@ -496,6 +496,7 @@
     let cartPageUserId = null;
     let cartPageItems = [];
     let cartSelectedKeys = new Set();
+    let selectionSaveTimer = null;
 
     function isKeySelected(key) {
         if (!key) {
@@ -513,6 +514,86 @@
         } else {
             cartSelectedKeys.delete(key);
         }
+    }
+
+    function extractSelectedCartItemIds(items) {
+        const ids = [];
+        const list = Array.isArray(items) ? items : [];
+        list.forEach(it => {
+            if (!it || it.id == null) {
+                return;
+            }
+            const key = getCartItemKey(it);
+            if (!key || !cartSelectedKeys.has(key)) {
+                return;
+            }
+            ids.push(String(it.id));
+        });
+        return ids;
+    }
+
+    function scheduleSaveSelection() {
+        if (selectionSaveTimer) {
+            clearTimeout(selectionSaveTimer);
+            selectionSaveTimer = null;
+        }
+        selectionSaveTimer = setTimeout(() => {
+            saveSelectionToServer().catch(() => {});
+        }, 300);
+    }
+
+    async function saveSelectionToServer() {
+        if (cartPageUserId == null) {
+            return;
+        }
+        const userId = String(cartPageUserId || "").trim();
+        if (!userId || !/^\d+$/.test(userId)) {
+            return;
+        }
+        const cartItemIds = extractSelectedCartItemIds(cartPageItems);
+        await fetch("/api/cart/selection", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify({ userId, cartItemIds })
+        });
+    }
+
+    async function submitOrderFromSelection() {
+        if (cartPageUserId == null) {
+            alert("请先登录");
+            return;
+        }
+        const userId = String(cartPageUserId || "").trim();
+        if (!userId || !/^\d+$/.test(userId)) {
+            alert("请先登录");
+            return;
+        }
+        const cartItemIds = extractSelectedCartItemIds(cartPageItems);
+        if (!cartItemIds.length) {
+            alert("请先勾选要下单的商品");
+            return;
+        }
+        await saveSelectionToServer().catch(() => {});
+        const resp = await fetch("/api/order/submit", {
+            method: "POST",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildAuthHeaders()
+            },
+            credentials: "include",
+            body: JSON.stringify({ userId, cartItemIds })
+        });
+        const json = await resp.json().catch(() => null);
+        if (!resp.ok || (json && json.success !== undefined && !isSuccessResponse(json))) {
+            const msg = (json && json.message) ? json.message : "下单失败";
+            alert(msg);
+            return;
+        }
+        window.location.href = "/orders";
     }
 
     function computeSelectedSummary(items) {
@@ -701,6 +782,7 @@
                 const existing = new Set(items.map(getCartItemKey).filter(Boolean));
                 cartSelectedKeys = new Set(Array.from(cartSelectedKeys).filter(k => existing.has(k)));
             }
+            scheduleSaveSelection();
 
             selectAll.addEventListener("change", () => {
                 const checked = selectAll.checked;
@@ -711,6 +793,7 @@
                 syncSelectAllState();
                 renderSummaryFromSelection();
                 updateSelectedInfo();
+                scheduleSaveSelection();
             });
 
             function updateSelectedInfo() {
@@ -756,6 +839,7 @@
                     if (selectedInfo) {
                         selectedInfo.textContent = "已选 " + selectedCount + " 件";
                     }
+                    scheduleSaveSelection();
                 });
 
                 const img = document.createElement("img");

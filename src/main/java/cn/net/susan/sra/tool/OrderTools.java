@@ -1,0 +1,50 @@
+package cn.net.susan.sra.tool;
+
+import cn.net.susan.sra.domain.ApiResponse;
+import cn.net.susan.sra.service.CartSelectionService;
+import cn.net.susan.sra.service.OrderService;
+import java.util.List;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.tool.annotation.Tool;
+import org.springframework.stereotype.Component;
+
+@Component
+@Slf4j
+public class OrderTools {
+
+    private final OrderService orderService;
+    private final CartSelectionService cartSelectionService;
+
+    public OrderTools(OrderService orderService, CartSelectionService cartSelectionService) {
+        this.orderService = orderService;
+        this.cartSelectionService = cartSelectionService;
+    }
+
+    @Tool(description = "根据购物车选中商品提交订单。参数：userId。返回 ApiResponse：success、code、message、data(订单号或订单ID)。")
+    public ApiResponse<String> submitOrderFromSelectedCartItemsDetailed(Long userId) {
+        List<String> selected = cartSelectionService.getSelection(userId);
+        if (selected == null || selected.isEmpty()) {
+            return ApiResponse.fail("EMPTY_CART_SELECTION", "你还没有选择要下单的购物车商品，请先在购物车页面勾选");
+        }
+        ApiResponse<String> resp = orderService.submitOrder(userId, selected);
+        if (resp != null && resp.isSuccess()) {
+            cartSelectionService.clearSelection(userId);
+        }
+        return resp;
+    }
+
+    @Tool(description = "根据购物车条目ID列表提交订单。参数：userId、cartItemIds。返回 ApiResponse：success、code、message、data(订单号或订单ID)。")
+    public ApiResponse<String> submitOrderDetailed(Long userId, List<String> cartItemIds) {
+        ApiResponse<String> resp = orderService.submitOrder(userId, cartItemIds);
+        if (resp != null && resp.isSuccess()) {
+            cartSelectionService.clearSelection(userId);
+        }
+        return resp;
+    }
+
+    @Tool(description = "查询我的订单。参数：userId、pageNo、pageSize。返回 ApiResponse：success、code、message、data(订单列表/分页数据)。")
+    public ApiResponse<Object> queryMyOrdersDetailed(Long userId, Integer pageNo, Integer pageSize) {
+        return orderService.queryOrders(userId, pageNo, pageSize);
+    }
+}
+

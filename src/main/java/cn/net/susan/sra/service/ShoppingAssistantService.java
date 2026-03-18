@@ -7,7 +7,9 @@ import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.ChatRequest;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.tool.CartTools;
+import cn.net.susan.sra.tool.OrderTools;
 import cn.net.susan.sra.tool.ProductTools;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -32,6 +34,7 @@ public class ShoppingAssistantService {
     private final VectorStore vectorStore;
     private final ProductTools productTools;
     private final CartTools cartTools;
+    private final OrderTools orderTools;
 
     private static final Pattern FIRST_NUMBER_PATTERN = Pattern.compile("(\\d+)");
     private static final Pattern ORDINAL_PATTERN = Pattern.compile("第\\s*([0-9]+|一|二|三|四|五|六|七|八|九|十)\\s*个?");
@@ -52,21 +55,53 @@ public class ShoppingAssistantService {
     public String chat(ChatRequest request) {
         long startNs = System.nanoTime();
         String message = request.getMessage();
-        log.info("assistant.llm.chat start, messageLen={}, preview={}", message != null ? message.length() : 0, preview(message));
+        String userId = request.getUserId();
+        String promptMessage = message;
+        if (userId != null && !userId.isBlank()) {
+            promptMessage = "[userId:" + userId.trim() + "]\n" + (message == null ? "" : message);
+        }
+        log.info("assistant.llm.chat start, messageLen={}, preview={}", promptMessage != null ? promptMessage.length() : 0, preview(promptMessage));
         
         // 构建具备工具调用能力的ChatClient
         ChatClient chatClient = chatClientBuilder
-                .defaultTools(productTools, cartTools)
+                .defaultTools(productTools, cartTools, orderTools)
                 .build();
 
-        // 发起对话，注入RAG顾问
-        String content = chatClient.prompt()
-                .user(message)
-                .advisors(new QuestionAnswerAdvisor(vectorStore, SearchRequest.builder().build()))
-                .call()
-                .content();
+        String finalPrompt = buildToolAwarePrompt(promptMessage);
+        ChatClient.ChatClientRequestSpec spec = chatClient.prompt().user(finalPrompt);
+        if (!shouldSkipRagAdvisorForToolFlow(promptMessage)) {
+            spec = spec.advisors(new QuestionAnswerAdvisor(vectorStore, SearchRequest.builder().build()));
+        }
+        String content = spec.call().content();
         log.info("assistant.llm.chat success, costMs={}", (System.nanoTime() - startNs) / 1_000_000);
         return content;
+    }
+
+    private boolean shouldSkipRagAdvisorForToolFlow(String promptMessage) {
+        if (promptMessage == null || promptMessage.isBlank()) {
+            return false;
+        }
+        String s = promptMessage.replaceAll("\\s+", "");
+        return s.contains("submitOrderFromSelectedCartItemsDetailed")
+                || s.contains("submitOrderDetailed")
+                || s.contains("queryMyOrdersDetailed")
+                || (s.contains("调用") && s.contains("submitOrder"));
+    }
+
+    private String buildToolAwarePrompt(String promptMessage) {
+        String msg = promptMessage == null ? "" : promptMessage;
+        if (!shouldSkipRagAdvisorForToolFlow(msg)) {
+            return msg;
+        }
+        return """
+                你是智能导购助手。当前用户明确要求你通过工具完成操作。
+                规则：
+                1) 当用户消息中明确出现工具名（例如 submitOrderFromSelectedCartItemsDetailed / submitOrderDetailed / queryMyOrdersDetailed）或明确要求“调用某工具”时，必须调用对应工具一次完成动作。
+                2) 工具返回为 ApiResponse：若 success=true，直接输出简短成功结果；若 success=false，仅输出 message（不要编造订单号或数据）。
+                3) 不要输出与下单无关的推荐内容，不要询问是否确认（用户已确认）。
+                
+                用户消息：
+                """ + msg;
     }
 
     /**
@@ -227,6 +262,178 @@ public class ShoppingAssistantService {
         log.info("assistant.cart.intent add_success, userId={}, productId={}, quantity={}, costMs={}",
                 userId, resolved.productId, quantity, (System.nanoTime() - startNs) / 1_000_000);
         return content;
+    }
+
+    public String handleOrderAction(Long userId, String message) {
+        long startNs = System.nanoTime();
+        String msg = message == null ? "" : message.trim();
+        log.info("assistant.order.intent start, userId={}, messageLen={}", userId, msg.length());
+
+        if (isQueryOrderIntent(msg)) {
+            ApiResponse<Object> resp = orderTools.queryMyOrdersDetailed(userId, 1, 20);
+            if (resp == null || !resp.isSuccess()) {
+                String errMsg = resp != null ? resp.getMessage() : "查询订单失败";
+                String displayMessage = errMsg != null ? errMsg.trim() : "";
+                if (displayMessage.isEmpty()) {
+                    displayMessage = "查询订单失败";
+                }
+                return displayMessage;
+            }
+            log.info("assistant.order.intent query_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            return "已为你查询订单。你也可以打开“我的订单”页面查看详情。\n订单数据：\n" + String.valueOf(resp.getData());
+        }
+
+        ApiResponse<String> resp = orderTools.submitOrderFromSelectedCartItemsDetailed(userId);
+        if (resp == null || !resp.isSuccess()) {
+            String code = resp != null ? resp.getCode() : "ORDER_SUBMIT_FAILED";
+            String errMsg = resp != null ? resp.getMessage() : "下单失败";
+            String displayMessage = errMsg != null ? errMsg.trim() : "";
+            if (displayMessage.isEmpty()) {
+                displayMessage = "下单失败";
+            }
+            if (!"EMPTY_CART_SELECTION".equals(code) && !displayMessage.contains("还没有选择")) {
+                log.warn("assistant.order.intent submit_failed, userId={}, code={}, costMs={}",
+                        userId, code, (System.nanoTime() - startNs) / 1_000_000);
+                return displayMessage;
+            }
+
+            ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+            List<ShoppingCartProductDTO> items = flattenCartItems(cart);
+            if (items.isEmpty()) {
+                return "购物车暂无商品，无法下单。";
+            }
+
+            List<String> cartItemIds = resolveCartItemIdsForOrder(msg, items);
+            if (cartItemIds.isEmpty()) {
+                StringBuilder sb = new StringBuilder();
+                sb.append("我没有从你的话里识别到要下单的购物车商品。\n");
+                sb.append("你可以这样说：\n");
+                sb.append("1）下单 购物车第1个\n");
+                sb.append("2）下单 条目ID=123\n");
+                sb.append("3）下单 ").append(items.size() == 1 ? "这个" : "小米笔记本").append("\n");
+                sb.append("当前购物车：\n").append(formatCart(cart));
+                return sb.toString();
+            }
+
+            ApiResponse<String> submitResp = orderTools.submitOrderDetailed(userId, cartItemIds);
+            if (submitResp == null || !submitResp.isSuccess()) {
+                String submitErr = submitResp != null ? submitResp.getMessage() : "下单失败";
+                String submitDisplay = submitErr != null ? submitErr.trim() : "";
+                if (submitDisplay.isEmpty()) {
+                    submitDisplay = "下单失败";
+                }
+                log.warn("assistant.order.intent submit_by_cart_failed, userId={}, cartItemIds={}, code={}, costMs={}",
+                        userId, cartItemIds, submitResp != null ? submitResp.getCode() : "ORDER_SUBMIT_FAILED",
+                        (System.nanoTime() - startNs) / 1_000_000);
+                return submitDisplay;
+            }
+            resp = submitResp;
+        }
+
+        String orderNo = resp.getData();
+        log.info("assistant.order.intent submit_success, userId={}, orderNo={}, costMs={}",
+                userId, orderNo, (System.nanoTime() - startNs) / 1_000_000);
+        return "已为你下单成功" + (orderNo != null && !orderNo.isBlank() ? "，订单号：" + orderNo : "") + "。\n可在“我的订单”页面查看。";
+    }
+
+    private List<String> resolveCartItemIdsForOrder(String message, List<ShoppingCartProductDTO> items) {
+        String msg = message == null ? "" : message.trim();
+        if (isOrderSubmitAllCartIntent(msg)) {
+            List<String> ids = new ArrayList<>();
+            for (ShoppingCartProductDTO it : items) {
+                if (it != null && it.getId() != null) {
+                    ids.add(String.valueOf(it.getId()));
+                }
+            }
+            return ids;
+        }
+
+        ShoppingCartProductDTO target = resolveCartItem(msg, items);
+        if (target != null && target.getId() != null) {
+            return List.of(String.valueOf(target.getId()));
+        }
+
+        List<ShoppingCartProductDTO> matched = matchCartItemsByKeyword(msg, items);
+        if (matched.size() == 1 && matched.get(0).getId() != null) {
+            return List.of(String.valueOf(matched.get(0).getId()));
+        }
+
+        if (items.size() == 1 && items.get(0) != null && items.get(0).getId() != null) {
+            return List.of(String.valueOf(items.get(0).getId()));
+        }
+
+        return List.of();
+    }
+
+    private boolean isOrderSubmitAllCartIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("下单") && !s.contains("结算") && !s.contains("提交")) {
+            return false;
+        }
+        if (!s.contains("购物车")) {
+            return false;
+        }
+        return s.contains("全部") || s.contains("全选") || s.contains("全都") || s.contains("所有") || s.contains("一起");
+    }
+
+    private List<ShoppingCartProductDTO> matchCartItemsByKeyword(String message, List<ShoppingCartProductDTO> items) {
+        String keyword = extractOrderKeyword(message);
+        if (keyword.isBlank()) {
+            return List.of();
+        }
+        List<ShoppingCartProductDTO> matched = new ArrayList<>();
+        for (ShoppingCartProductDTO it : items) {
+            if (it == null) {
+                continue;
+            }
+            String name = it.getProductName();
+            if (name == null || name.isBlank()) {
+                continue;
+            }
+            String n = name.replaceAll("\\s+", "");
+            if (n.contains(keyword)) {
+                matched.add(it);
+            }
+        }
+        return matched;
+    }
+
+    private String extractOrderKeyword(String message) {
+        if (message == null) {
+            return "";
+        }
+        String s = message.replaceAll("\\s+", "");
+        s = s.replace("现在", "")
+                .replace("可以", "")
+                .replace("直接", "")
+                .replace("帮我", "")
+                .replace("请", "")
+                .replace("下单", "")
+                .replace("结算", "")
+                .replace("提交订单", "")
+                .replace("提交", "")
+                .replace("购买", "")
+                .replace("买", "")
+                .replace("购物车中的", "")
+                .replace("购物车里", "")
+                .replace("购物车", "")
+                .replace("商品", "")
+                .replace("了", "");
+        return s.trim();
+    }
+
+    private boolean isQueryOrderIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("订单")) {
+            return false;
+        }
+        return s.contains("查看") || s.contains("看看") || s.contains("查询") || s.contains("展示") || s.contains("显示");
     }
 
     private boolean isQueryCartIntent(String message) {

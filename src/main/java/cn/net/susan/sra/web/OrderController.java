@@ -1,0 +1,150 @@
+package cn.net.susan.sra.web;
+
+import cn.net.susan.sra.domain.ApiResponse;
+import cn.net.susan.sra.service.OrderService;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RestController;
+
+@RestController
+@RequestMapping("/api/order")
+public class OrderController {
+
+    private final OrderService orderService;
+
+    public OrderController(OrderService orderService) {
+        this.orderService = orderService;
+    }
+
+    @PostMapping("/submit")
+    public ApiResponse<String> submit(@RequestBody Object body) {
+        SubmitArgs args = tryParseSubmitArgs(body);
+        if (args != null && args.userId != null && args.cartItemIds != null && !args.cartItemIds.isEmpty()) {
+            return orderService.submitOrder(args.userId, args.cartItemIds);
+        }
+        return orderService.submitOrderByPayload(body);
+    }
+
+    @PostMapping("/confirm")
+    public ApiResponse<Object> confirm(@RequestBody Object body) {
+        if (isConfirmReqDtoStyle(body)) {
+            return orderService.confirmOrderByPayload(body);
+        }
+        ConfirmArgs args = tryParseConfirmArgs(body);
+        if (args != null && args.userId != null && args.cartItemIds != null && !args.cartItemIds.isEmpty()) {
+            return orderService.confirmOrder(args.userId, args.cartItemIds);
+        }
+        return orderService.confirmOrderByPayload(body);
+    }
+
+    private Long parseLongOrNull(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private SubmitArgs tryParseSubmitArgs(Object body) {
+        if (!(body instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Long userId = parseLongOrNull(map.get("userId"));
+        List<String> cartItemIds = firstNonEmptyIdList(
+                map.get("cartItemIds"),
+                map.get("shoppingCartIds"),
+                map.get("cartIds"),
+                map.get("ids")
+        );
+        if (userId == null || cartItemIds == null || cartItemIds.isEmpty()) {
+            return null;
+        }
+        return new SubmitArgs(userId, cartItemIds);
+    }
+
+    private ConfirmArgs tryParseConfirmArgs(Object body) {
+        if (!(body instanceof Map<?, ?> map)) {
+            return null;
+        }
+        Long userId = parseLongOrNull(map.get("userId"));
+        List<String> cartItemIds = firstNonEmptyIdList(
+                map.get("shoppingCartIds"),
+                map.get("cartItemIds"),
+                map.get("cartIds"),
+                map.get("ids")
+        );
+        if (userId == null || cartItemIds == null || cartItemIds.isEmpty()) {
+            return null;
+        }
+        return new ConfirmArgs(userId, cartItemIds);
+    }
+
+    private boolean isConfirmReqDtoStyle(Object body) {
+        if (!(body instanceof Map<?, ?> map)) {
+            return false;
+        }
+        Object items = map.get("items");
+        if (!(items instanceof List<?> list) || list.isEmpty()) {
+            return false;
+        }
+        Object first = list.get(0);
+        if (!(first instanceof Map<?, ?> firstMap)) {
+            return false;
+        }
+        return firstMap.containsKey("shoppingCartId");
+    }
+
+    private Long parseLongOrNull(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        return parseLongOrNull(String.valueOf(raw));
+    }
+
+    private List<String> firstNonEmptyIdList(Object... candidates) {
+        if (candidates == null) {
+            return List.of();
+        }
+        for (Object c : candidates) {
+            List<String> ids = coerceStringList(c);
+            if (!ids.isEmpty()) {
+                return ids;
+            }
+        }
+        return List.of();
+    }
+
+    private List<String> coerceStringList(Object raw) {
+        if (raw == null) {
+            return List.of();
+        }
+        if (raw instanceof List<?> list) {
+            List<String> out = new ArrayList<>();
+            for (Object x : list) {
+                if (x == null) {
+                    continue;
+                }
+                String s = String.valueOf(x).trim();
+                if (!s.isEmpty()) {
+                    out.add(s);
+                }
+            }
+            return out;
+        }
+        String s = String.valueOf(raw).trim();
+        return s.isEmpty() ? List.of() : List.of(s);
+    }
+
+    private record SubmitArgs(Long userId, List<String> cartItemIds) {
+    }
+
+    private record ConfirmArgs(Long userId, List<String> cartItemIds) {
+    }
+}
