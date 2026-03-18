@@ -59,6 +59,12 @@ public class PageController {
         return "orders";
     }
 
+    @GetMapping("/orders/detail")
+    public String orderDetail(Model model) {
+        addGatewayBaseUrl(model);
+        return "order-detail";
+    }
+
     /**
      * 购物车页
      *

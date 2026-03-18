@@ -4,8 +4,11 @@ import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
 import cn.net.susan.sra.domain.CartAddRequest;
 import cn.net.susan.sra.domain.CartAddResponse;
 import cn.net.susan.sra.domain.CartDeleteItemRequest;
+import cn.net.susan.sra.domain.CartSelectionRequest;
 import cn.net.susan.sra.domain.CartUpdateQuantityRequest;
+import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.CartService;
+import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import jakarta.validation.Valid;
@@ -25,9 +28,11 @@ import org.springframework.web.bind.annotation.RestController;
 public class CartController {
 
     private final CartService cartService;
+    private final CartSelectionService cartSelectionService;
 
-    public CartController(CartService cartService) {
+    public CartController(CartService cartService, CartSelectionService cartSelectionService) {
         this.cartService = cartService;
+        this.cartSelectionService = cartSelectionService;
     }
 
     /**
@@ -84,5 +89,27 @@ public class CartController {
     @PostMapping("/deleteShoppingCart")
     public int deleteShoppingCart(@RequestBody @NotNull List<String> ids) {
         return cartService.deleteShoppingCart(ids);
+    }
+
+    @PostMapping("/selection")
+    public void saveSelection(@Valid @RequestBody CartSelectionRequest request) {
+        Long userId = parseLongOrNull(request.getUserId());
+        cartSelectionService.saveSelection(userId, request.getCartItemIds());
+    }
+
+    @GetMapping("/selection")
+    public List<String> getSelection(@RequestParam("userId") @NotBlank String userId) {
+        return cartSelectionService.getSelection(parseLongOrNull(userId));
+    }
+
+    private Long parseLongOrNull(String raw) {
+        if (raw == null || raw.trim().isEmpty()) {
+            return null;
+        }
+        try {
+            return Long.parseLong(raw.trim());
+        } catch (NumberFormatException e) {
+            return null;
+        }
     }
 }

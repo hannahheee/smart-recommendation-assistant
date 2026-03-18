@@ -26,17 +26,20 @@ public class AssistantOrchestratorService {
     private final ChatSessionService chatSessionService;
     private final RateLimiterService rateLimiterService;
     private final CartService cartService;
+    private final ChatHistoryService chatHistoryService;
 
     public AssistantOrchestratorService(ShoppingAssistantService shoppingAssistantService,
                                         RecommendationService recommendationService,
                                         ChatSessionService chatSessionService,
                                         RateLimiterService rateLimiterService,
-                                        CartService cartService) {
+                                        CartService cartService,
+                                        ChatHistoryService chatHistoryService) {
         this.shoppingAssistantService = shoppingAssistantService;
         this.recommendationService = recommendationService;
         this.chatSessionService = chatSessionService;
         this.rateLimiterService = rateLimiterService;
         this.cartService = cartService;
+        this.chatHistoryService = chatHistoryService;
     }
 
     private static final List<String> DEFAULT_SUGGESTIONS = List.of(
@@ -50,6 +53,8 @@ public class AssistantOrchestratorService {
     private static final Pattern CART_ADD_INTENT = Pattern.compile(".*(买|购买|下单|加入|添加|放入|加到).*(第|商品|购物车).*|.*(第\\s*\\d+|第一个|第二个|第三个|第\\s*[0-9一二三四五六七八九十]+个).*");
     private static final Pattern CART_UPDATE_INTENT = Pattern.compile(".*(改|修改|调整|变更|设为|设置).*(数量|件|个|份).*|.*(数量).*(改|修改|调整|变更|设为|设置).*");
     private static final Pattern CART_DELETE_INTENT = Pattern.compile(".*(删除|移除|去掉|清除|清空).*(购物车|商品|第|条目|ID|id).*|.*(购物车).*(清空).*");
+    private static final Pattern ORDER_QUERY_INTENT = Pattern.compile(".*(查看|看看|查询|展示|显示).*(订单).*|.*(订单).*(查看|看看|查询|展示|显示).*");
+    private static final Pattern ORDER_SUBMIT_INTENT = Pattern.compile(".*(下单|提交订单|结算).*(购物车|已选|选中|勾选).*|.*(购物车|已选|选中|勾选).*(下单|提交订单|结算).*");
 
     /**
      * 新建会话
@@ -68,13 +73,18 @@ public class AssistantOrchestratorService {
      * @param message   用户消息
      * @return 带有回答、推荐与购物车信息的响应
      */
-    public SendMessageResponse chat(String sessionId, String message) {
+    public SendMessageResponse chat(String sessionId, String userId, String message) {
         long startNs = System.nanoTime();
         var sessionOpt = chatSessionService.findSession(sessionId);
         if (sessionOpt.isEmpty()) {
-            log.warn("assistant.chat session_not_found, sessionId={}, costMs={}",
-                    sessionId, (System.nanoTime() - startNs) / 1_000_000);
-            throw new BusinessException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "会话不存在或已过期");
+            if (chatHistoryService != null && chatHistoryService.hasHistory(sessionId)) {
+                chatSessionService.createSessionWithId(sessionId);
+                sessionOpt = chatSessionService.findSession(sessionId);
+            } else {
+                log.warn("assistant.chat session_not_found, sessionId={}, costMs={}",
+                        sessionId, (System.nanoTime() - startNs) / 1_000_000);
+                throw new BusinessException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "会话不存在或已过期");
+            }
         }
         boolean allowed = rateLimiterService.allow("session:" + sessionId);
         if (!allowed) {
@@ -86,15 +96,45 @@ public class AssistantOrchestratorService {
         chatSessionService.increaseCount(sessionId);
         var session = sessionOpt.get();
         var resp = new SendMessageResponse(null, DEFAULT_SUGGESTIONS);
+        Long effectiveUserId = resolveUserId(userId).orElse(DEMO_USER_ID);
+
+        if (isOrderIntent(message)) {
+            if (isOrderConfirmIntent(message)) {
+                ChatRequest chatRequest = new ChatRequest();
+                chatRequest.setMessage(message);
+                chatRequest.setUserId(String.valueOf(effectiveUserId));
+                String answer = shoppingAssistantService.chat(chatRequest);
+                resp.setAnswer(answer);
+                resp.setCart(cartService.queryCart(effectiveUserId));
+                if (chatHistoryService != null) {
+                    chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+                }
+                log.info("assistant.chat order_confirm_intent done, sessionId={}, costMs={}",
+                        sessionId, (System.nanoTime() - startNs) / 1_000_000);
+                return resp;
+            }
+            String answer = shoppingAssistantService.handleOrderAction(effectiveUserId, message);
+            resp.setAnswer(answer);
+            resp.setCart(cartService.queryCart(effectiveUserId));
+            if (chatHistoryService != null) {
+                chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+            }
+            log.info("assistant.chat order_intent done, sessionId={}, costMs={}",
+                    sessionId, (System.nanoTime() - startNs) / 1_000_000);
+            return resp;
+        }
 
         if (isCartIntent(message)) {
             String answer = shoppingAssistantService.handleCartAction(
-                    DEMO_USER_ID,
+                    effectiveUserId,
                     message,
                     session.getLastRecommendedProducts()
             );
             resp.setAnswer(answer);
-            resp.setCart(cartService.queryCart(DEMO_USER_ID));
+            resp.setCart(cartService.queryCart(effectiveUserId));
+            if (chatHistoryService != null) {
+                chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+            }
             log.info("assistant.chat cart_intent done, sessionId={}, costMs={}",
                     sessionId, (System.nanoTime() - startNs) / 1_000_000);
             return resp;
@@ -102,6 +142,7 @@ public class AssistantOrchestratorService {
 
         ChatRequest chatRequest = new ChatRequest();
         chatRequest.setMessage(message);
+        chatRequest.setUserId(String.valueOf(effectiveUserId));
         String answer = shoppingAssistantService.chat(chatRequest);
         resp.setAnswer(answer);
         RecommendationRequest recReq = new RecommendationRequest();
@@ -121,6 +162,9 @@ public class AssistantOrchestratorService {
                     .collect(Collectors.toList()));
             log.info("assistant.chat recommended, sessionId={}, items={}", sessionId, recResp.getItems().size());
         }
+        if (chatHistoryService != null) {
+            chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+        }
         log.info("assistant.chat success, sessionId={}, hasProducts={}, costMs={}",
                 sessionId, resp.getProducts() != null && !resp.getProducts().isEmpty(),
                 (System.nanoTime() - startNs) / 1_000_000);
@@ -136,6 +180,42 @@ public class AssistantOrchestratorService {
                 || CART_ADD_INTENT.matcher(s).matches()
                 || CART_UPDATE_INTENT.matcher(s).matches()
                 || CART_DELETE_INTENT.matcher(s).matches();
+    }
+
+    private boolean isOrderIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.trim();
+        return ORDER_QUERY_INTENT.matcher(s).matches()
+                || ORDER_SUBMIT_INTENT.matcher(s).matches();
+    }
+
+    private boolean isOrderConfirmIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("确认") && !s.contains("确定") && !s.contains("是的") && !s.equalsIgnoreCase("ok")) {
+            return false;
+        }
+        return s.contains("下单") || s.contains("订单") || s.contains("结算");
+    }
+
+    private java.util.Optional<Long> resolveUserId(String rawUserId) {
+        if (rawUserId == null || rawUserId.isBlank()) {
+            return java.util.Optional.empty();
+        }
+        String s = rawUserId.trim();
+        if (!s.matches("\\d+")) {
+            return java.util.Optional.empty();
+        }
+        try {
+            long v = Long.parseLong(s);
+            return v > 0 ? java.util.Optional.of(v) : java.util.Optional.empty();
+        } catch (NumberFormatException e) {
+            return java.util.Optional.empty();
+        }
     }
 
     /**

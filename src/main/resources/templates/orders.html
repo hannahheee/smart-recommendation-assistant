@@ -103,92 +103,19 @@
         <div style="background: white; border-radius: 1rem; padding: 1.5rem;">
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
                 <div style="display: flex; gap: 1rem; font-size: 0.9rem;">
-                    <span style="color: var(--primary-color); font-weight: 600;">全部订单</span>
-                    <span style="color: var(--text-secondary);">待付款</span>
-                    <span style="color: var(--text-secondary);">待发货</span>
-                    <span style="color: var(--text-secondary);">待收货</span>
-                    <span style="color: var(--text-secondary);">已完成</span>
+                    <span class="orderTab" data-status="ALL" style="color: var(--primary-color); font-weight: 600; cursor: pointer;">全部订单</span>
+                    <span class="orderTab" data-status="WAIT_PAY" style="color: var(--text-secondary); cursor: pointer;">待付款</span>
+                    <span class="orderTab" data-status="WAIT_DELIVERY" style="color: var(--text-secondary); cursor: pointer;">待发货</span>
+                    <span class="orderTab" data-status="WAIT_RECEIVE" style="color: var(--text-secondary); cursor: pointer;">待收货</span>
+                    <span class="orderTab" data-status="FINISHED" style="color: var(--text-secondary); cursor: pointer;">已完成</span>
                 </div>
                 <div style="font-size: 0.85rem; color: var(--text-secondary);">
-                    最近 30 天订单：<span style="color: var(--primary-color); font-weight: 600;">3</span> 笔
+                    最近 30 天订单：<span id="orderCount30" style="color: var(--primary-color); font-weight: 600;">0</span> 笔
                 </div>
             </div>
 
-            <div class="order-list">
-                <div class="order-item">
-                    <div class="order-header">
-                        <div>订单号：MSYX202311110001</div>
-                        <div>
-                            下单时间：2023-11-11 10:30
-                            <span class="order-status">交易成功</span>
-                        </div>
-                    </div>
-                    <div class="order-content">
-                        <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200" class="order-img" alt="Sony WH-1000XM5">
-                        <div class="order-info">
-                            <div class="order-title">Sony WH-1000XM5 头戴式降噪耳机</div>
-                            <div class="order-meta">颜色：银色 / 套餐：官方标配</div>
-                        </div>
-                        <div style="text-align: right;">
-                            <div style="font-weight: 700;">¥2,399.00</div>
-                            <div style="font-size: 0.8rem; color: var(--text-secondary);">在线支付</div>
-                        </div>
-                    </div>
-                    <div class="order-footer">
-                        <button class="btn-sm btn-outline">查看详情</button>
-                        <button class="btn-sm btn-primary-sm" onclick="window.location.href='/recommendations'">再买一单</button>
-                    </div>
-                </div>
-
-                <div class="order-item">
-                    <div class="order-header">
-                        <div>订单号：MSYX202311080023</div>
-                        <div>
-                            下单时间：2023-11-08 21:15
-                            <span class="order-status" style="color:#10B981;">已发货</span>
-                        </div>
-                    </div>
-                    <div class="order-content">
-                        <img src="https://images.unsplash.com/photo-1546868871-7041f2a55e12?w=200" class="order-img" alt="Apple Watch Series 8">
-                        <div class="order-info">
-                            <div class="order-title">Apple Watch Series 8 智能手表 GPS款</div>
-                            <div class="order-meta">颜色：星光色 / 尺寸：41mm</div>
-                        </div>
-                        <div style="text-align: right;">
-                            <div style="font-weight: 700;">¥2,799.00</div>
-                            <div style="font-size: 0.8rem; color: var(--text-secondary);">在线支付</div>
-                        </div>
-                    </div>
-                    <div class="order-footer">
-                        <button class="btn-sm btn-outline">查看物流</button>
-                        <button class="btn-sm btn-primary-sm">确认收货</button>
-                    </div>
-                </div>
-
-                <div class="order-item">
-                    <div class="order-header">
-                        <div>订单号：MSYX202311050045</div>
-                        <div>
-                            下单时间：2023-11-05 18:20
-                            <span class="order-status" style="color:#F97316;">待付款</span>
-                        </div>
-                    </div>
-                    <div class="order-content">
-                        <img src="https://placehold.co/400x300/e2e8f0/475569?text=MacBook+Air+M2" class="order-img" alt="MacBook Air M2">
-                        <div class="order-info">
-                            <div class="order-title">MacBook Air M2 13.6英寸 笔记本电脑</div>
-                            <div class="order-meta">颜色：午夜色 / 内存：16GB / 硬盘：512GB</div>
-                        </div>
-                        <div style="text-align: right;">
-                            <div style="font-weight: 700;">¥9,999.00</div>
-                            <div style="font-size: 0.8rem; color: var(--text-secondary);">在线支付</div>
-                        </div>
-                    </div>
-                    <div class="order-footer">
-                        <button class="btn-sm btn-outline">取消订单</button>
-                        <button class="btn-sm btn-primary-sm" onclick="window.location.href='/pay'">去支付</button>
-                    </div>
-                </div>
+            <div class="order-list" id="orderList">
+                <div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">加载中...</div>
             </div>
         </div>
     </div>
@@ -478,15 +405,357 @@
                 }
             });
         }
+        return profile;
+    }
+
+    function toNumber(value) {
+        if (value == null) {
+            return 0;
+        }
+        if (typeof value === "number" && Number.isFinite(value)) {
+            return value;
+        }
+        if (typeof value === "string" && value.trim()) {
+            const n = Number(value.trim());
+            return Number.isFinite(n) ? n : 0;
+        }
+        return 0;
+    }
+
+    function formatMoney(value) {
+        const n = toNumber(value);
+        return "¥" + n.toFixed(2);
+    }
+
+    function formatDateTime(value) {
+        if (!value && value !== 0) {
+            return "";
+        }
+        if (typeof value === "string" && value.trim()) {
+            const s = value.trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+                return s.length > 19 ? s.slice(0, 19).replace("T", " ") : s.replace("T", " ");
+            }
+            const ms = Date.parse(s);
+            if (!Number.isNaN(ms)) {
+                return formatDateTime(ms);
+            }
+            return s;
+        }
+        const n = typeof value === "number" ? value : Number(value);
+        if (!Number.isFinite(n)) {
+            return String(value);
+        }
+        const d = new Date(n > 10_000_000_000 ? n : n * 1000);
+        if (Number.isNaN(d.getTime())) {
+            return String(value);
+        }
+        const pad2 = x => String(x).padStart(2, "0");
+        const y = d.getFullYear();
+        const m = pad2(d.getMonth() + 1);
+        const day = pad2(d.getDate());
+        const hh = pad2(d.getHours());
+        const mm = pad2(d.getMinutes());
+        return `${y}-${m}-${day} ${hh}:${mm}`;
+    }
+
+    function escapeHtml(text) {
+        return String(text || "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    function normalizeOrderStatus(rawStatus, statusName) {
+        const s0 = String(rawStatus == null ? "" : rawStatus).trim();
+        const s1 = String(statusName == null ? "" : statusName).trim();
+        const s = (s1 || s0).toLowerCase();
+        if (!s) {
+            return { tab: "ALL", label: "订单处理中", color: "var(--text-secondary)" };
+        }
+        if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
+            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
+        }
+        if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
+            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)" };
+        }
+        if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
+            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981" };
+        }
+        if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
+            return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
+        }
+        return { tab: "ALL", label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+    }
+
+    function extractOrderItems(order) {
+        const candidates = [
+            order && order.items,
+            order && order.orderItems,
+            order && order.orderItemList,
+            order && order.skuList,
+            order && order.detailList
+        ];
+        for (const c of candidates) {
+            if (Array.isArray(c)) {
+                return c.filter(Boolean);
+            }
+        }
+        return [];
+    }
+
+    function calcOrderQuantityTotal(order) {
+        const items = extractOrderItems(order);
+        const sum = items.reduce((acc, it) => {
+            const q = it && it.quantity != null ? Number(it.quantity) : (it && it.num != null ? Number(it.num) : 0);
+            return acc + (Number.isFinite(q) ? q : 0);
+        }, 0);
+        if (sum > 0) {
+            return sum;
+        }
+        const directCandidates = [
+            order && order.totalQuantity,
+            order && order.productQuantity,
+            order && order.itemCount,
+            order && order.totalCount
+        ];
+        for (const v of directCandidates) {
+            const n = v != null ? Number(v) : 0;
+            if (Number.isFinite(n) && n > 0) {
+                return n;
+            }
+        }
+        return items.length > 0 ? items.length : 0;
+    }
+
+    function extractOrderList(payload) {
+        if (Array.isArray(payload)) {
+            return payload.filter(Boolean);
+        }
+        const obj = payload && typeof payload === "object" ? payload : null;
+        if (!obj) {
+            return [];
+        }
+        const listCandidates = [
+            obj.records,
+            obj.list,
+            obj.rows,
+            obj.data,
+            obj.result
+        ];
+        for (const c of listCandidates) {
+            if (Array.isArray(c)) {
+                return c.filter(Boolean);
+            }
+        }
+        return [];
+    }
+
+    async function fetchOrdersFromMall(userId, statusTab) {
+        const uid = Number(userId);
+        if (!Number.isFinite(uid) || uid <= 0) {
+            return [];
+        }
+        const paths = [
+            "/api/order/v1/mobile/trade/my/es"
+        ];
+        const query = `?page=${encodeURIComponent(String(1))}&size=${encodeURIComponent(String(50))}`;
+
+        for (const path of paths) {
+            try {
+                const resp = await fetch(buildGatewayUrl(path) + query, {
+                    method: "GET",
+                    headers: {
+                        ...buildAuthHeaders()
+                    },
+                    credentials: "include"
+                });
+                if (!resp.ok) {
+                    continue;
+                }
+                const { json, empty } = await readJsonOrEmpty(resp);
+                if (empty) {
+                    continue;
+                }
+                if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                    continue;
+                }
+                const data = unwrapData(json);
+                const list = extractOrderList(data);
+                if (list.length) {
+                    return list;
+                }
+            } catch (e) {
+            }
+        }
+        return [];
+    }
+
+    function renderOrders(orders, activeTab) {
+        const listEl = document.getElementById("orderList");
+        if (!listEl) {
+            return;
+        }
+        const all = Array.isArray(orders) ? orders : [];
+        const filtered = activeTab && activeTab !== "ALL"
+            ? all.filter(o => {
+                const statusRaw = pickFirstString(o, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+                const statusCode = pickFirstString(o, ["status", "orderStatus", "state"]);
+                const st = normalizeOrderStatus(statusCode, statusRaw);
+                return st.tab === activeTab;
+            })
+            : all;
+
+        const count30El = document.getElementById("orderCount30");
+        if (count30El) {
+            count30El.textContent = String(filtered.length);
+        }
+
+        if (!filtered.length) {
+            listEl.innerHTML = '<div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">暂无订单</div>';
+            return;
+        }
+
+        const html = filtered.map(order => {
+            const rawOrderCode = pickFirstString(order, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]);
+            const rawOrderId = pickFirstString(order, ["orderId", "id"]);
+            const orderNo = rawOrderCode || rawOrderId || "—";
+            const createdAt = pickFirstString(order, ["createTime", "createdTime", "createAt", "createdAt", "payTime", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "orderTime"]);
+            const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+            const statusCode = pickFirstString(order, ["status", "orderStatus", "state"]);
+            const st = normalizeOrderStatus(statusCode, statusName);
+
+            const totalAmount = pickFirstNumber(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
+            const payType = pickFirstString(order, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
+
+            const items = extractOrderItems(order);
+            const quantityTotal = calcOrderQuantityTotal(order);
+            const firstItem = items.length ? items[0] : (order && order.item ? order.item : null);
+            const title = pickFirstString(firstItem, ["productName", "skuName", "name", "title"])
+                || pickFirstString(order, ["productName", "skuName", "name", "title"])
+                || "—";
+            const meta = pickFirstString(firstItem, ["skuSpec", "spec", "model", "attr", "attrs", "spData"])
+                || pickFirstString(order, ["skuSpec", "spec", "model", "attr", "attrs", "spData"])
+                || "";
+            const cover = pickFirstString(firstItem, ["pic", "image", "img", "cover", "coverUrl", "productPic"])
+                || pickFirstString(order, ["pic", "image", "img", "cover", "coverUrl", "productPic"])
+                || "";
+            const coverHtml = cover
+                ? `<img src="${escapeHtml(cover)}" class="order-img" alt="${escapeHtml(title)}">`
+                : `<div class="order-img" style="background:#F3F4F6; display:flex; align-items:center; justify-content:center; color: var(--text-secondary);">—</div>`;
+
+            const detailQuery = new URLSearchParams();
+            if (rawOrderCode) {
+                detailQuery.set("code", rawOrderCode);
+            }
+            const detailUrl = detailQuery.toString() ? (`/orders/detail?${detailQuery.toString()}`) : "";
+            const detailOnClick = detailUrl
+                ? `window.location.href='${detailUrl}'`
+                : "alert('该订单缺少 code，无法查看详情')";
+
+            return `
+                <div class="order-item">
+                    <div class="order-header">
+                        <div>订单号：${escapeHtml(orderNo)}</div>
+                        <div>
+                            下单时间：${escapeHtml(formatDateTime(createdAt) || "—")}
+                            <span class="order-status" style="color:${escapeHtml(st.color)};">${escapeHtml(st.label)}</span>
+                        </div>
+                    </div>
+                    <div class="order-content">
+                        ${coverHtml}
+                        <div class="order-info">
+                            <div class="order-title">${escapeHtml(title)}</div>
+                            <div class="order-meta">${escapeHtml(meta || "—")}</div>
+                        </div>
+                        <div style="text-align: right;">
+                            <div style="font-weight: 700;">${escapeHtml(formatMoney(totalAmount))}</div>
+                            <div style="font-size: 0.8rem; color: var(--text-secondary);">${escapeHtml(payType)}${quantityTotal > 0 ? (" · 共" + escapeHtml(String(quantityTotal)) + "件") : ""}</div>
+                        </div>
+                    </div>
+                    <div class="order-footer">
+                        <button class="btn-sm btn-outline" onclick="${detailOnClick}">查看详情</button>
+                        <button class="btn-sm btn-primary-sm" onclick="window.location.href='/recommendations'">再买一单</button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+        listEl.innerHTML = html;
+    }
+
+    function bindOrderTabs(onTabChange) {
+        const tabs = Array.from(document.querySelectorAll(".orderTab"));
+        if (!tabs.length) {
+            return;
+        }
+        tabs.forEach(el => {
+            el.addEventListener("click", () => {
+                const status = el.getAttribute("data-status") || "ALL";
+                tabs.forEach(t => {
+                    if (t === el) {
+                        t.style.color = "var(--primary-color)";
+                        t.style.fontWeight = "600";
+                    } else {
+                        t.style.color = "var(--text-secondary)";
+                        t.style.fontWeight = "normal";
+                    }
+                });
+                onTabChange(status);
+            });
+        });
     }
 
     document.addEventListener("DOMContentLoaded", () => {
-        initSidebarUserProfile();
+        let cachedOrders = [];
+        let activeTab = "ALL";
+
+        bindOrderTabs(async (tab) => {
+            activeTab = tab || "ALL";
+            renderOrders(cachedOrders, activeTab);
+            if (!cachedOrders.length) {
+                const profile = await fetchSidebarUserProfile();
+                const userId = profile && profile.userId != null ? profile.userId : null;
+                if (userId != null) {
+                    cachedOrders = await fetchOrdersFromMall(userId, "ALL");
+                    renderOrders(cachedOrders, activeTab);
+                }
+            }
+        });
+
+        (async () => {
+            const profile = await initSidebarUserProfile();
+            const userId = profile && profile.userId != null ? profile.userId : null;
+            if (userId == null) {
+                renderOrders([], activeTab);
+                return;
+            }
+            cachedOrders = await fetchOrdersFromMall(userId, "ALL");
+            renderOrders(cachedOrders, activeTab);
+        })();
+
         const headerSearchInput = document.getElementById("headerSearchInput");
         if (headerSearchInput) {
             headerSearchInput.addEventListener("keypress", event => {
                 if (event.key === "Enter") {
-                    alert("这里可以接入订单搜索功能，例如调用后端订单查询接口。");
+                    const q = String(headerSearchInput.value || "").trim().toLowerCase();
+                    if (!q) {
+                        renderOrders(cachedOrders, activeTab);
+                        return;
+                    }
+                    const filtered = cachedOrders.filter(o => {
+                        const orderNo = pickFirstString(o, ["orderNo", "orderSn", "sn", "orderId", "id"]).toLowerCase();
+                        if (orderNo && orderNo.includes(q)) {
+                            return true;
+                        }
+                        const items = extractOrderItems(o);
+                        return items.some(it => {
+                            const name = pickFirstString(it, ["productName", "skuName", "name", "title"]).toLowerCase();
+                            return name && name.includes(q);
+                        });
+                    });
+                    renderOrders(filtered, activeTab);
                 }
             });
         }

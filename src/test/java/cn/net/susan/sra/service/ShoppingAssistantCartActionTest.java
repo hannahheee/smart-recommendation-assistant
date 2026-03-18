@@ -6,6 +6,7 @@ import cn.net.susan.sra.client.dto.ShoppingCartProductDTO;
 import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.tool.CartTools;
+import cn.net.susan.sra.tool.OrderTools;
 import cn.net.susan.sra.tool.ProductTools;
 import java.math.BigDecimal;
 import java.util.List;
@@ -36,9 +37,12 @@ class ShoppingAssistantCartActionTest {
     @Mock
     private CartTools cartTools;
 
+    @Mock
+    private OrderTools orderTools;
+
     @Test
     void handleCartAction_shouldAddFirstProduct_whenUserSaysFirst() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         ChatRecommendedProduct p1 = new ChatRecommendedProduct();
         p1.setProductId("1001");
@@ -67,7 +71,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldReturnFailureReason_whenToolAddFailed() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         ChatRecommendedProduct p1 = new ChatRecommendedProduct();
         p1.setProductId("1001");
@@ -85,7 +89,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldUpdateQuantity_whenUserSaysProductId() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO cartItem = new ShoppingCartProductDTO();
         cartItem.setId(10L);
@@ -122,7 +126,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldUpdateQuantity_whenUserSaysReduceTo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO cartItem = new ShoppingCartProductDTO();
         cartItem.setId(10L);
@@ -159,7 +163,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldDeleteSecondCartItem_whenUserSaysOrdinal() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO item1 = new ShoppingCartProductDTO();
         item1.setId(10L);
@@ -198,7 +202,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldClearCart_whenUserSaysClearCart() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO item1 = new ShoppingCartProductDTO();
         item1.setId(10L);
@@ -236,7 +240,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldAskUserToSpecify_whenCannotResolveProduct() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
 
         String answer = service.handleCartAction(1L, "我想买第一个商品", List.of());
 

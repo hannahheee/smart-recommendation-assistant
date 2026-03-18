@@ -1,11 +1,15 @@
 package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
+import cn.net.susan.sra.client.dto.CouponGroupProductDTO;
+import cn.net.susan.sra.client.dto.ShoppingCartProductDTO;
 import cn.net.susan.sra.domain.BusinessException;
 import cn.net.susan.sra.domain.CartAddRequest;
 import cn.net.susan.sra.domain.CartAddResponse;
+import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.CartService;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +35,9 @@ class CartControllerTest {
 
     @MockBean
     private CartService cartService;
+
+    @MockBean
+    private CartSelectionService cartSelectionService;
 
     @Test
     void addToCart_shouldReturnOk_whenAddSuccess() throws Exception {
@@ -91,12 +98,21 @@ class CartControllerTest {
 
     @Test
     void queryCart_shouldReturnOk_whenSuccess() throws Exception {
-        Mockito.when(cartService.queryCart("1")).thenReturn(new ShoppingCartBuyDTO());
+        ShoppingCartProductDTO item = new ShoppingCartProductDTO();
+        item.setId(1857355981847568400L);
+        item.setProductId(9223372036854775807L);
+        CouponGroupProductDTO group = new CouponGroupProductDTO();
+        group.setShoppingCartList(List.of(item));
+        ShoppingCartBuyDTO dto = new ShoppingCartBuyDTO();
+        dto.setCouponGroupProductWebEntityList(List.of(group));
+        Mockito.when(cartService.queryCart("1")).thenReturn(dto);
 
         mockMvc.perform(get("/api/cart")
                         .queryParam("userId", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data").exists());
+                .andExpect(jsonPath("$.data").exists())
+                .andExpect(jsonPath("$.data.couponGroupProductWebEntityList[0].shoppingCartList[0].id").value("1857355981847568400"))
+                .andExpect(jsonPath("$.data.couponGroupProductWebEntityList[0].shoppingCartList[0].productId").value("9223372036854775807"));
     }
 }

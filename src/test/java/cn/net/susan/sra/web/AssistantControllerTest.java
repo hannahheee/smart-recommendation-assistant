@@ -8,6 +8,7 @@ import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageRequest;
 import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
 import cn.net.susan.sra.service.CartService;
+import cn.net.susan.sra.service.ChatHistoryService;
 import cn.net.susan.sra.service.ChatSessionService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.RateLimiterService;
@@ -30,6 +31,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.mockito.Mockito.never;
 
 @WebMvcTest(controllers = AssistantController.class)
 class AssistantControllerTest {
@@ -48,6 +50,9 @@ class AssistantControllerTest {
 
     @MockBean
     private CartService cartService;
+
+    @MockBean
+    private ChatHistoryService chatHistoryService;
 
     @Test
     void should_create_session_when_request_valid() throws Exception {
@@ -107,6 +112,56 @@ class AssistantControllerTest {
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.answer").value("已为你加入购物车"))
                 .andExpect(jsonPath("$.data.cart").exists());
+    }
+
+    @Test
+    void should_route_to_llm_chat_when_user_requests_gift_with_budget() throws Exception {
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
+        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("为你推荐适合程序员的礼物");
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setMessage("我想购买送给程序员男朋友的礼物，预算是5000元。");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.answer").value(containsString("推荐")));
+
+        Mockito.verify(shoppingAssistantService, never()).handleCartAction(Mockito.anyLong(), Mockito.anyString(), Mockito.anyList());
+        Mockito.verify(shoppingAssistantService, never()).handleOrderAction(Mockito.anyLong(), Mockito.anyString());
+        Mockito.verify(shoppingAssistantService).chat(Mockito.any());
+    }
+
+    @Test
+    void should_route_to_llm_chat_when_user_confirms_order() throws Exception {
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
+        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("已为你下单成功，订单号：ORDER-001");
+        Mockito.when(cartService.queryCart(12L)).thenReturn(new ShoppingCartBuyDTO());
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setUserId("12");
+        request.setMessage("我确认订单，请下单购物车已选商品");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.answer").value(containsString("下单成功")))
+                .andExpect(jsonPath("$.data.cart").exists());
+
+        Mockito.verify(shoppingAssistantService, never()).handleOrderAction(Mockito.anyLong(), Mockito.anyString());
+        Mockito.verify(shoppingAssistantService).chat(Mockito.any());
     }
 
     @Test

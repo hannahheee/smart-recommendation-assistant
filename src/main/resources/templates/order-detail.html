@@ -1,0 +1,659 @@
+<!DOCTYPE html>
+<html lang="zh-CN" xmlns:th="http://www.thymeleaf.org">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <style>
+        html, body { margin: 0; padding: 0; height: 100%; }
+        body { display: flex; min-height: 100vh; overflow: hidden; background-color: #F3F4F6; color: #111827; }
+        .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
+        .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
+        .content-area { flex: 1; overflow: auto; }
+    </style>
+    <title>码上优选 - 订单详情</title>
+    <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
+    <link rel="stylesheet" th:href="@{/css/app.css(v=2)}">
+    <script th:inline="javascript">
+        window.__SRA_GATEWAY_BASE__ = /*[[${gatewayBaseUrl}]]*/ "";
+    </script>
+</head>
+<body>
+<div class="sidebar">
+    <a th:href="@{/}" class="logo" style="margin-bottom: 2rem; text-decoration: none; display: flex; align-items: center; gap: 0.75rem;">
+        <div style="width: 40px; height: 40px; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); border-radius: 10px; display: flex; align-items: center; justify-content: center; color: white; box-shadow: 0 4px 6px -1px rgba(79, 70, 229, 0.2);">
+            <i class="fa-solid fa-cube" style="font-size: 1.25rem;"></i>
+        </div>
+        <div style="display: flex; flex-direction: column; gap: 2px;">
+            <span style="font-size: 1.1rem; letter-spacing: 0.5px; color: var(--text-primary);">码上优选</span>
+            <span style="font-size: 0.65rem; color: var(--primary-color); text-transform: uppercase; letter-spacing: 2px; font-weight: 800;">AI INTELLIGENCE</span>
+        </div>
+    </a>
+    <ul class="nav-menu">
+        <li class="nav-item">
+            <a th:href="@{/}" class="nav-link">
+                <i class="fa-solid fa-border-all"></i>
+                <span>AI 推荐</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/chat}" class="nav-link">
+                <i class="fa-solid fa-comments"></i>
+                <span>AI 导购对话</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/orders}" class="nav-link active">
+                <i class="fa-solid fa-clipboard-list"></i>
+                <span>我的订单</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/cart}" class="nav-link">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span>购物车</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/favorites}" class="nav-link">
+                <i class="fa-solid fa-star"></i>
+                <span>我的收藏</span>
+            </a>
+        </li>
+        <li class="nav-item">
+            <a th:href="@{/recommendations}" class="nav-link">
+                <i class="fa-solid fa-fire"></i>
+                <span>商品推荐</span>
+            </a>
+        </li>
+    </ul>
+    <div class="user-profile" style="cursor: pointer;">
+        <img id="sidebarUserAvatar" src="https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80" alt="User" class="avatar">
+        <div class="user-info">
+            <h4 id="sidebarUserName">加载中...</h4>
+            <p id="sidebarUserTag">—</p>
+        </div>
+        <i class="fa-solid fa-gear" style="margin-left: auto; color: var(--text-secondary); cursor: pointer;"></i>
+    </div>
+</div>
+
+<div class="main-content">
+    <header class="header">
+        <div style="display:flex; align-items:center; gap:0.75rem;">
+            <button class="icon-btn" onclick="window.location.href='/orders'" title="返回我的订单">
+                <i class="fa-solid fa-arrow-left"></i>
+            </button>
+            <div style="font-weight: 700; font-size: 1.05rem; color: var(--text-primary);">订单详情</div>
+        </div>
+        <div class="header-actions">
+            <button class="icon-btn" th:onclick="'window.location.href=\'' + @{/cart} + '\';'">
+                <i class="fa-solid fa-cart-shopping"></i>
+                <span class="badge" id="headerCartBadge" style="display: none;">0</span>
+            </button>
+        </div>
+    </header>
+
+    <div class="content-area active" style="padding: 1.5rem;">
+        <div class="welcome-section" style="margin-bottom: 1rem;">
+            <h1 style="margin: 0 0 0.25rem 0;">订单详情</h1>
+        </div>
+
+        <div style="background: white; border-radius: 1rem; padding: 1.25rem;">
+            <div id="orderDetailWrap">
+                <div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">加载中...</div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<script>
+    const gatewayBase = ((window.__SRA_GATEWAY_BASE__ || "http://localhost:8020")
+        .replace(":8080", ":8020")
+        .replace(/\/+$/, ""));
+    const defaultAvatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80";
+    let sidebarUserLoaded = false;
+
+    function buildGatewayUrl(path) {
+        const p = path.startsWith("/") ? path : ("/" + path);
+        return `${gatewayBase}${p}`;
+    }
+
+    async function readJsonOrEmpty(resp) {
+        const text = await resp.text();
+        if (!text || !text.trim()) {
+            return { ok: resp.ok, json: null, empty: true };
+        }
+        try {
+            return { ok: resp.ok, json: JSON.parse(text), empty: false };
+        } catch (e) {
+            return { ok: resp.ok, json: null, empty: false };
+        }
+    }
+
+    function isSuccessResponse(json) {
+        if (!json) {
+            return false;
+        }
+        if (typeof json.success === "boolean") {
+            return json.success;
+        }
+        const code = json.code;
+        return code === 0 || code === "0" || code === 200 || code === "200";
+    }
+
+    function unwrapData(json) {
+        if (!json) {
+            return null;
+        }
+        if (json.data !== undefined) {
+            return json.data;
+        }
+        if (json.result !== undefined) {
+            return json.result;
+        }
+        return json;
+    }
+
+    function pickFirstString(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return "";
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "string" && v.trim()) {
+                return v.trim();
+            }
+        }
+        return "";
+    }
+
+    function pickFirstNumber(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "number" && Number.isFinite(v)) {
+                return v;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const n = Number(v.trim());
+                if (Number.isFinite(n)) {
+                    return n;
+                }
+            }
+        }
+        return null;
+    }
+
+    function readCookieValue(name) {
+        const raw = document.cookie || "";
+        if (!raw) {
+            return "";
+        }
+        const items = raw.split(";");
+        for (const item of items) {
+            const part = item.trim();
+            if (!part) {
+                continue;
+            }
+            const idx = part.indexOf("=");
+            if (idx <= 0) {
+                continue;
+            }
+            const k = part.slice(0, idx).trim();
+            if (k !== name) {
+                continue;
+            }
+            return decodeURIComponent(part.slice(idx + 1).trim());
+        }
+        return "";
+    }
+
+    function buildAuthHeaders() {
+        const token = readCookieValue("SRA_TOKEN");
+        if (!token) {
+            return {};
+        }
+        if (token.startsWith("Bearer ")) {
+            return { "Authorization": token };
+        }
+        return { "Authorization": `Bearer ${token}` };
+    }
+
+    function pickFirstBoolean(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "boolean") {
+                return v;
+            }
+            if (typeof v === "number") {
+                return v !== 0;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const s = v.trim().toLowerCase();
+                if (s === "true" || s === "yes" || s === "y" || s === "1") {
+                    return true;
+                }
+                if (s === "false" || s === "no" || s === "n" || s === "0") {
+                    return false;
+                }
+            }
+        }
+        return null;
+    }
+
+    async function fetchSidebarUserProfile() {
+        const candidates = [
+            "/api/auth/v1/web/user/getUserDetail",
+            "/api/auth/v1/web/user/info"
+        ];
+        for (const path of candidates) {
+            try {
+                const resp = await fetch(buildGatewayUrl(path), { method: "GET", credentials: "include", headers: buildAuthHeaders() });
+                if (!resp.ok) {
+                    continue;
+                }
+                const { json, empty } = await readJsonOrEmpty(resp);
+                if (empty) {
+                    continue;
+                }
+                if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                    continue;
+                }
+                const data = unwrapData(json);
+                const userId = pickFirstNumber(data, ["userId", "id", "uid"]);
+                const name = pickFirstString(data, ["nickName", "nickname", "userName", "username", "name", "realName"]);
+                const avatar = pickFirstString(data, ["avatar", "avatarUrl", "headImg", "headImage", "photo", "pic"]);
+                const tag = pickFirstString(data, ["vipName", "levelName", "memberLevelName", "memberLevel", "roleName"]);
+                const isVip = pickFirstBoolean(data, ["isVip", "vip", "vipUser", "memberVip", "vipFlag"]);
+                if (userId !== null || name || avatar || tag || isVip !== null) {
+                    return { userId, name, avatar, tag, isVip };
+                }
+            } catch (e) {
+            }
+        }
+        return null;
+    }
+
+    function updateHeaderCartBadge(quantityTotal) {
+        const el = document.getElementById("headerCartBadge");
+        if (!el) {
+            return;
+        }
+        const q = Number(quantityTotal);
+        if (!Number.isFinite(q) || q <= 0) {
+            el.style.display = "none";
+            el.textContent = "0";
+            return;
+        }
+        el.style.display = "";
+        el.textContent = String(q);
+    }
+
+    function flattenCartItems(cart) {
+        const groups = cart && Array.isArray(cart.couponGroupProductWebEntityList) ? cart.couponGroupProductWebEntityList : [];
+        const items = [];
+        groups.forEach(g => {
+            const list = g && Array.isArray(g.shoppingCartList) ? g.shoppingCartList : [];
+            list.forEach(x => {
+                if (x) {
+                    items.push(x);
+                }
+            });
+        });
+        return items;
+    }
+
+    function calcCartQuantityTotalFromCart(cart) {
+        const items = flattenCartItems(cart);
+        let sum = 0;
+        items.forEach(it => {
+            const q = it && it.quantity != null ? Number(it.quantity) : 0;
+            if (Number.isFinite(q) && q > 0) {
+                sum += q;
+            }
+        });
+        return sum;
+    }
+
+    async function loadHeaderCartBadge(userId) {
+        if (userId == null) {
+            updateHeaderCartBadge(0);
+            return;
+        }
+        try {
+            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+                method: "GET",
+                headers: {
+                    ...buildAuthHeaders()
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+                updateHeaderCartBadge(0);
+                return;
+            }
+            const data = unwrapData(json);
+            updateHeaderCartBadge(calcCartQuantityTotalFromCart(data));
+        } catch (e) {
+            updateHeaderCartBadge(0);
+        }
+    }
+
+    function applySidebarUserProfile(profile) {
+        const avatarEl = document.getElementById("sidebarUserAvatar");
+        const nameEl = document.getElementById("sidebarUserName");
+        const tagEl = document.getElementById("sidebarUserTag");
+        if (!avatarEl || !nameEl) {
+            return;
+        }
+        if (!profile) {
+            avatarEl.src = defaultAvatarUrl;
+            nameEl.textContent = "点击登录";
+            if (tagEl) {
+                tagEl.textContent = "未登录";
+            }
+            sidebarUserLoaded = false;
+            return;
+        }
+        if (profile.avatar) {
+            avatarEl.src = profile.avatar;
+        }
+        nameEl.textContent = profile.name || "已登录用户";
+        if (tagEl) {
+            if (profile.isVip === false) {
+                tagEl.textContent = "普通会员";
+            } else if (profile.isVip === true) {
+                tagEl.textContent = profile.tag || "VIP会员";
+            } else {
+                tagEl.textContent = profile.tag || "普通会员";
+            }
+        }
+        sidebarUserLoaded = true;
+    }
+
+    async function initSidebarUserProfile() {
+        applySidebarUserProfile(null);
+        const profile = await fetchSidebarUserProfile();
+        applySidebarUserProfile(profile);
+        await loadHeaderCartBadge(profile && profile.userId != null ? profile.userId : null);
+        const container = document.querySelector(".user-profile");
+        if (container) {
+            container.addEventListener("click", () => {
+                if (!sidebarUserLoaded) {
+                    window.location.href = "/login";
+                }
+            });
+        }
+        return profile;
+    }
+
+    function toNumber(value) {
+        if (value == null) {
+            return 0;
+        }
+        if (typeof value === "number" && Number.isFinite(value)) {
+            return value;
+        }
+        if (typeof value === "string" && value.trim()) {
+            const n = Number(value.trim());
+            return Number.isFinite(n) ? n : 0;
+        }
+        return 0;
+    }
+
+    function formatMoney(value) {
+        const n = toNumber(value);
+        return "¥" + n.toFixed(2);
+    }
+
+    function formatDateTime(value) {
+        if (!value && value !== 0) {
+            return "";
+        }
+        if (typeof value === "string" && value.trim()) {
+            const s = value.trim();
+            if (/^\d{4}-\d{2}-\d{2}/.test(s)) {
+                return s.length > 19 ? s.slice(0, 19).replace("T", " ") : s.replace("T", " ");
+            }
+            const ms = Date.parse(s);
+            if (!Number.isNaN(ms)) {
+                return formatDateTime(ms);
+            }
+            return s;
+        }
+        const n = typeof value === "number" ? value : Number(value);
+        if (!Number.isFinite(n)) {
+            return String(value);
+        }
+        const d = new Date(n > 10_000_000_000 ? n : n * 1000);
+        if (Number.isNaN(d.getTime())) {
+            return String(value);
+        }
+        const pad2 = x => String(x).padStart(2, "0");
+        const y = d.getFullYear();
+        const m = pad2(d.getMonth() + 1);
+        const day = pad2(d.getDate());
+        const hh = pad2(d.getHours());
+        const mm = pad2(d.getMinutes());
+        return `${y}-${m}-${day} ${hh}:${mm}`;
+    }
+
+    function escapeHtml(text) {
+        return String(text || "")
+            .replaceAll("&", "&amp;")
+            .replaceAll("<", "&lt;")
+            .replaceAll(">", "&gt;")
+            .replaceAll('"', "&quot;")
+            .replaceAll("'", "&#039;");
+    }
+
+    function normalizeOrderStatus(rawStatus, statusName) {
+        const s0 = String(rawStatus == null ? "" : rawStatus).trim();
+        const s1 = String(statusName == null ? "" : statusName).trim();
+        const s = (s1 || s0).toLowerCase();
+        if (!s) {
+            return { label: "订单处理中", color: "var(--text-secondary)" };
+        }
+        if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
+            return { label: s1 || "待付款", color: "#F97316" };
+        }
+        if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
+            return { label: s1 || "待发货", color: "var(--primary-color)" };
+        }
+        if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
+            return { label: s1 || "待收货", color: "#10B981" };
+        }
+        if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
+            return { label: s1 || "已完成", color: "var(--text-secondary)" };
+        }
+        return { label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+    }
+
+    function extractOrderItems(order) {
+        const candidates = [
+            order && order.items,
+            order && order.orderItems,
+            order && order.orderItemList,
+            order && order.skuList,
+            order && order.detailList
+        ];
+        for (const c of candidates) {
+            if (Array.isArray(c)) {
+                return c.filter(Boolean);
+            }
+        }
+        return [];
+    }
+
+    function getQueryParam(name) {
+        try {
+            const url = new URL(window.location.href);
+            return url.searchParams.get(name) || "";
+        } catch (e) {
+            return "";
+        }
+    }
+
+    async function fetchOrderDetailFromMall(code) {
+        const rawCode = String(code || "").trim();
+        if (!rawCode) {
+            return null;
+        }
+        const path = "/api/order/v1/mobile/trade/getDetail/" + encodeURIComponent(rawCode);
+        const resp = await fetch(buildGatewayUrl(path), {
+            method: "GET",
+            headers: {
+                ...buildAuthHeaders()
+            },
+            credentials: "include"
+        });
+        const { json, empty } = await readJsonOrEmpty(resp);
+        if (!resp.ok || empty) {
+            return { ok: false, raw: json, status: resp.status };
+        }
+        if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+            return { ok: false, raw: json, status: resp.status };
+        }
+        return { ok: true, data: unwrapData(json), raw: json, status: resp.status };
+    }
+
+    function renderOrderDetail(payload) {
+        const wrap = document.getElementById("orderDetailWrap");
+        if (!wrap) {
+            return;
+        }
+        if (!payload) {
+            wrap.innerHTML = '<div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">未获取到订单详情</div>';
+            return;
+        }
+
+        const order = payload && typeof payload === "object" ? payload : { raw: payload };
+        if (order && typeof order === "object") {
+            const hasErrorCode = order.code !== undefined && order.code !== null;
+            const hasErrorMessage = typeof order.message === "string" && order.message.trim();
+            const isOk = !hasErrorCode && !hasErrorMessage ? true : isSuccessResponse(order);
+            const isEmptyData = order.data === null || order.data === undefined;
+            if (!isOk && hasErrorMessage && isEmptyData) {
+                wrap.innerHTML = `
+                    <div style="padding: 1rem; border: 1px solid var(--border-color); border-radius: 0.85rem; background: #FEF2F2;">
+                        <div style="font-weight: 900; color: #B91C1C;">加载失败</div>
+                        <div style="margin-top: 0.35rem; color: #7F1D1D;">${escapeHtml(order.message)}</div>
+                    </div>
+                `;
+                return;
+            }
+        }
+        const orderNo = pickFirstString(order, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]) || pickFirstString(order, ["orderId", "id"]) || "—";
+        const createdAt = pickFirstString(order, ["createTime", "createdAt", "createAt", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "createAt", "orderTime"]);
+        const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+        const statusCode = pickFirstString(order, ["status", "orderStatus", "state"]);
+        const st = normalizeOrderStatus(statusCode, statusName);
+        const totalAmount = pickFirstNumber(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
+        const payType = pickFirstString(order, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
+        const receiverName = pickFirstString(order, ["receiverName", "consignee", "name"]);
+        const receiverPhone = pickFirstString(order, ["receiverPhone", "phone", "mobile"]);
+        const receiverAddress = pickFirstString(order, ["receiverAddress", "address", "fullAddress"]);
+
+        const items = extractOrderItems(order);
+        const itemsHtml = items.length
+            ? items.map(it => {
+                const title = pickFirstString(it, ["productName", "skuName", "name", "title"]) || "商品";
+                const meta = pickFirstString(it, ["skuSpec", "spec", "model", "attr", "attrs", "spData"]) || "";
+                const cover = pickFirstString(it, ["pic", "image", "img", "cover", "coverUrl", "productPic"]) || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80";
+                const quantity = (() => {
+                    const n = pickFirstNumber(it, ["quantity", "count", "num", "buyNum"]);
+                    if (n != null) {
+                        return String(n);
+                    }
+                    const s = pickFirstString(it, ["quantity", "count", "num", "buyNum"]);
+                    return s || "—";
+                })();
+                const price = pickFirstNumber(it, ["payPrice", "price", "unitPrice"]) ?? pickFirstString(it, ["payPrice", "price", "unitPrice"]);
+                return `
+                    <div style="display:flex; gap:0.85rem; padding:0.85rem 0; border-top:1px solid var(--border-color);">
+                        <img src="${escapeHtml(cover)}" alt="${escapeHtml(title)}" style="width:64px; height:64px; border-radius:0.75rem; object-fit:cover;">
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:700; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(title)}</div>
+                            <div style="margin-top:0.25rem; font-size:0.85rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(meta || "—")}</div>
+                            <div style="margin-top:0.4rem; font-size:0.85rem; color:var(--text-secondary);">数量：${escapeHtml(quantity)}</div>
+                        </div>
+                        <div style="text-align:right; min-width:90px;">
+                            <div style="font-weight:700; color:var(--text-primary);">${escapeHtml(price != null ? formatMoney(price) : "—")}</div>
+                        </div>
+                    </div>
+                `;
+            }).join("")
+            : '<div style="padding: 1rem 0; color: var(--text-secondary);">未找到商品明细</div>';
+
+        const receiverHtml = receiverName || receiverPhone || receiverAddress
+            ? `
+                <div style="margin-top:1rem; border-top:1px solid var(--border-color); padding-top:1rem;">
+                    <div style="font-weight:700; margin-bottom:0.5rem;">收货信息</div>
+                    <div style="color:var(--text-secondary); line-height:1.7;">
+                        <div>收货人：${escapeHtml(receiverName || "—")}　电话：${escapeHtml(receiverPhone || "—")}</div>
+                        <div>地址：${escapeHtml(receiverAddress || "—")}</div>
+                    </div>
+                </div>
+            `
+            : "";
+
+        wrap.innerHTML = `
+            <div style="display:flex; flex-wrap:wrap; gap:0.75rem; justify-content:space-between; align-items:flex-start;">
+                <div style="min-width:240px;">
+                    <div style="font-size:0.95rem; color:var(--text-secondary);">订单号</div>
+                    <div style="font-size:1.1rem; font-weight:800; color:var(--text-primary); margin-top:0.15rem;">${escapeHtml(orderNo)}</div>
+                    <div style="margin-top:0.5rem; font-size:0.85rem; color:var(--text-secondary);">下单时间：${escapeHtml(formatDateTime(createdAt) || "—")}</div>
+                </div>
+                <div style="text-align:right; min-width:220px;">
+                    <div style="display:inline-flex; align-items:center; gap:0.5rem; font-weight:700; color:${escapeHtml(st.color)};">
+                        <i class="fa-solid fa-circle" style="font-size:0.55rem;"></i>
+                        <span>${escapeHtml(st.label)}</span>
+                    </div>
+                    <div style="margin-top:0.45rem; font-size:0.85rem; color:var(--text-secondary);">${escapeHtml(payType)}</div>
+                    <div style="margin-top:0.25rem; font-size:1.2rem; font-weight:900; color:var(--text-primary);">${escapeHtml(formatMoney(totalAmount))}</div>
+                </div>
+            </div>
+
+            <div style="margin-top:1rem;">
+                <div style="font-weight:800; margin-bottom:0.25rem;">商品明细</div>
+                ${itemsHtml}
+            </div>
+
+            ${receiverHtml}
+        `;
+    }
+
+    document.addEventListener("DOMContentLoaded", async () => {
+        const profile = await initSidebarUserProfile();
+        const code = getQueryParam("code") || getQueryParam("orderNo");
+
+        const wrap = document.getElementById("orderDetailWrap");
+        if (!code) {
+            if (wrap) {
+                wrap.innerHTML = '<div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">缺少参数：code</div>';
+            }
+            return;
+        }
+
+        try {
+            const result = await fetchOrderDetailFromMall(code);
+            if (!result || !result.ok) {
+                const raw = result && result.raw ? result.raw : null;
+                renderOrderDetail(raw || result);
+                return;
+            }
+            renderOrderDetail(result.data);
+        } catch (e) {
+            if (wrap) {
+                wrap.innerHTML = '<div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">加载失败，请稍后重试</div>';
+            }
+        }
+    });
+</script>
+</body>
+</html>

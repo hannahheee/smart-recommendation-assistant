@@ -6,6 +6,7 @@ import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageRequest;
 import cn.net.susan.sra.domain.SendMessageResponse;
 import cn.net.susan.sra.service.CartService;
+import cn.net.susan.sra.service.ChatHistoryService;
 import cn.net.susan.sra.service.ChatSessionService;
 import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.RecommendationService;
@@ -45,14 +46,16 @@ public class AssistantController {
                                RecommendationService recommendationService,
                                ChatSessionService chatSessionService,
                                RateLimiterService rateLimiterService,
-                               CartService cartService) {
+                               CartService cartService,
+                               ChatHistoryService chatHistoryService) {
         this.recommendationService = recommendationService;
         this.assistantOrchestratorService = new AssistantOrchestratorService(
                 shoppingAssistantService,
                 recommendationService,
                 chatSessionService,
                 rateLimiterService,
-                cartService
+                cartService,
+                chatHistoryService
         );
     }
 
@@ -76,7 +79,7 @@ public class AssistantController {
     public SendMessageResponse chat(@Valid @RequestBody SendMessageRequest request) {
         String sessionId = request.getSessionId();
         String message = request.getMessage();
-        return assistantOrchestratorService.chat(sessionId, message);
+        return assistantOrchestratorService.chat(sessionId, request.getUserId(), message);
     }
 
     /**

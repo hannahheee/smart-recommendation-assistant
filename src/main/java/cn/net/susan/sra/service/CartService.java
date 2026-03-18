@@ -99,7 +99,7 @@ public class CartService {
         Long cartItemId = parseRequiredId(cartItemIdRaw, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
         Integer quantity = request != null ? request.getQuantity() : null;
         log.info("cart.api.updateQuantity start, userId={}, cartItemId={}, quantity={}", userId, cartItemId, quantity);
-        ApiResponse<Boolean> updateResp = updateCartItemQuantityDetailed(userId, cartItemId, quantity);
+        ApiResponse<Boolean> updateResp = updateCartItemQuantityStrictDetailed(userId, cartItemId, quantity);
         if (updateResp == null || !updateResp.isSuccess()) {
             String code = updateResp != null ? updateResp.getCode() : "CART_UPDATE_FAILED";
             String msg = updateResp != null ? updateResp.getMessage() : "修改购物车数量失败";
@@ -206,6 +206,35 @@ public class CartService {
         ApiResponse<Boolean> resp = toApiResponse(raw, "CART_UPDATE_FAILED", "修改购物车数量失败", true);
         boolean ok = resp != null && resp.isSuccess();
         log.info("cart.service.update result, userId={}, cartItemId={}, quantity={}, ok={}, code={}, costMs={}",
+                userId, cartItemId, quantity, ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
+        return resp == null ? ApiResponse.fail("CART_UPDATE_FAILED", "修改购物车数量失败（空响应）") : resp;
+    }
+
+    public ApiResponse<Boolean> updateCartItemQuantityStrictDetailed(Long userId, Long cartItemId, Integer quantity) {
+        long startNs = System.nanoTime();
+        ShoppingCartDTO dto = new ShoppingCartDTO();
+        dto.setId(cartItemId);
+        dto.setUserId(userId);
+        dto.setQuantity(quantity);
+        Long productId = resolveProductId(userId, cartItemId);
+        if (productId != null) {
+            dto.setProductId(productId);
+        }
+        Object raw;
+        try {
+            raw = mallShoppingCartClient.updateShoppingCart(dto);
+        } catch (Exception e1) {
+            try {
+                raw = mallShoppingCartClient.updateShoppingCartNum(dto);
+            } catch (Exception e2) {
+                log.warn("cart.service.update.strict failed, userId={}, cartItemId={}, costMs={}",
+                        userId, cartItemId, (System.nanoTime() - startNs) / 1_000_000);
+                return ApiResponse.fail("CART_UPDATE_FAILED", "修改购物车数量失败");
+            }
+        }
+        ApiResponse<Boolean> resp = toApiResponse(raw, "CART_UPDATE_FAILED", "修改购物车数量失败", true);
+        boolean ok = resp != null && resp.isSuccess();
+        log.info("cart.service.update.strict result, userId={}, cartItemId={}, quantity={}, ok={}, code={}, costMs={}",
                 userId, cartItemId, quantity, ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
         return resp == null ? ApiResponse.fail("CART_UPDATE_FAILED", "修改购物车数量失败（空响应）") : resp;
     }
