@@ -55,6 +55,7 @@ public class AssistantOrchestratorService {
     private static final Pattern CART_DELETE_INTENT = Pattern.compile(".*(删除|移除|去掉|清除|清空).*(购物车|商品|第|条目|ID|id).*|.*(购物车).*(清空).*");
     private static final Pattern ORDER_QUERY_INTENT = Pattern.compile(".*(查看|看看|查询|展示|显示).*(订单).*|.*(订单).*(查看|看看|查询|展示|显示).*");
     private static final Pattern ORDER_SUBMIT_INTENT = Pattern.compile(".*(下单|提交订单|结算).*(购物车|已选|选中|勾选).*|.*(购物车|已选|选中|勾选).*(下单|提交订单|结算).*");
+    private static final Pattern ORDER_CANCEL_INTENT = Pattern.compile(".*(取消|撤销|关闭).*(订单).*|.*(订单).*(取消|撤销|关闭).*");
 
     /**
      * 新建会话
@@ -188,7 +189,8 @@ public class AssistantOrchestratorService {
         }
         String s = message.trim();
         return ORDER_QUERY_INTENT.matcher(s).matches()
-                || ORDER_SUBMIT_INTENT.matcher(s).matches();
+                || ORDER_SUBMIT_INTENT.matcher(s).matches()
+                || ORDER_CANCEL_INTENT.matcher(s).matches();
     }
 
     private boolean isOrderConfirmIntent(String message) {

@@ -1,7 +1,9 @@
 package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.domain.ApiResponse;
+import cn.net.susan.sra.domain.OrderOperateDTO;
 import cn.net.susan.sra.service.OrderService;
+import jakarta.validation.Valid;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -41,12 +43,37 @@ public class OrderController {
         return orderService.confirmOrderByPayload(body);
     }
 
-    private Long parseLongOrNull(String raw) {
-        if (raw == null || raw.trim().isEmpty()) {
+    @PostMapping("/cancel")
+    public ApiResponse<Object> cancel(@Valid @RequestBody OrderOperateDTO req) {
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        if (tradeCode == null || tradeCode.isBlank()) {
+            return ApiResponse.fail("INVALID_TRADE_CODE", "订单编码不能为空");
+        }
+        return orderService.cancelOrder(null, tradeCode);
+    }
+
+    @PostMapping("/receive")
+    public ApiResponse<Object> receive(@Valid @RequestBody OrderOperateDTO req) {
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        if (tradeCode == null || tradeCode.isBlank()) {
+            return ApiResponse.fail("INVALID_TRADE_CODE", "订单编码不能为空");
+        }
+        return orderService.receiveOrder(null, tradeCode);
+    }
+
+    private Long parseLongOrNull(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        if (raw instanceof Number n) {
+            return n.longValue();
+        }
+        String s = String.valueOf(raw).trim();
+        if (s.isEmpty()) {
             return null;
         }
         try {
-            return Long.parseLong(raw.trim());
+            return Long.parseLong(s);
         } catch (NumberFormatException e) {
             return null;
         }
@@ -101,11 +128,24 @@ public class OrderController {
         return firstMap.containsKey("shoppingCartId");
     }
 
-    private Long parseLongOrNull(Object raw) {
-        if (raw == null) {
+    private String extractFirstNonBlankString(Map<?, ?> map, String... keys) {
+        if (map == null || keys == null) {
             return null;
         }
-        return parseLongOrNull(String.valueOf(raw));
+        for (String k : keys) {
+            if (k == null) {
+                continue;
+            }
+            Object v = map.get(k);
+            if (v == null) {
+                continue;
+            }
+            String s = String.valueOf(v).trim();
+            if (!s.isEmpty()) {
+                return s;
+            }
+        }
+        return null;
     }
 
     private List<String> firstNonEmptyIdList(Object... candidates) {

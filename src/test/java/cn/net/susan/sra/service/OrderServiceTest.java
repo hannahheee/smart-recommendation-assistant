@@ -15,9 +15,12 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -205,5 +208,111 @@ class OrderServiceTest {
 
         assertTrue(resp.isSuccess());
         verify(mallOrderClient).listOrders(1, 100);
+    }
+
+    @Test
+    void cancelOrder_shouldFail_whenUserIdNull() {
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.cancelOrder(null, "ORDER123");
+
+        assertFalse(resp.isSuccess());
+        assertEquals("ORDER_CANCEL_FAILED", resp.getCode());
+        verify(mallOrderClient).cancel(argThat(body -> body instanceof Map<?, ?> m && "ORDER123".equals(m.get("tradeCode"))));
+    }
+
+    @Test
+    void cancelOrder_shouldFail_whenOrderCodeBlank() {
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.cancelOrder(1L, " ");
+
+        assertFalse(resp.isSuccess());
+        assertEquals("INVALID_ORDER_CODE", resp.getCode());
+        verifyNoInteractions(mallOrderClient);
+    }
+
+    @Test
+    void cancelOrder_shouldCallCancel_whenClientReturnsWrappedSuccess() {
+        when(mallOrderClient.cancel(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.cancelOrder(1L, "ORDER123");
+
+        assertTrue(resp.isSuccess());
+        verify(mallOrderClient).cancel(any());
+    }
+
+    @Test
+    void cancelOrder_shouldFallbackToClose_whenCancelThrows() {
+        when(mallOrderClient.cancel(any())).thenThrow(new RuntimeException("boom"));
+        when(mallOrderClient.close(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.cancelOrder(1L, "ORDER123");
+
+        assertFalse(resp.isSuccess());
+        assertEquals("ORDER_CANCEL_FAILED", resp.getCode());
+        verify(mallOrderClient).cancel(argThat(body -> body instanceof Map<?, ?> m && "ORDER123".equals(m.get("tradeCode"))));
+        verify(mallOrderClient, never()).close(any());
+    }
+
+    @Test
+    void receiveOrder_shouldFail_whenUserIdNull() {
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.receiveOrder(null, "ORDER123");
+
+        assertFalse(resp.isSuccess());
+        assertEquals("ORDER_RECEIVE_FAILED", resp.getCode());
+        verify(mallOrderClient).receive(argThat(body -> body instanceof Map<?, ?> m && "ORDER123".equals(m.get("tradeCode"))));
+    }
+
+    @Test
+    void receiveOrder_shouldFail_whenOrderCodeBlank() {
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.receiveOrder(1L, " ");
+
+        assertFalse(resp.isSuccess());
+        assertEquals("INVALID_ORDER_CODE", resp.getCode());
+        verifyNoInteractions(mallOrderClient);
+    }
+
+    @Test
+    void receiveOrder_shouldCallReceive_whenClientReturnsWrappedSuccess() {
+        when(mallOrderClient.receive(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.receiveOrder(1L, "ORDER123");
+
+        assertTrue(resp.isSuccess());
+        verify(mallOrderClient).receive(any());
+    }
+
+    @Test
+    void receiveOrder_shouldFallbackToConfirmReceive_whenReceiveThrows() {
+        when(mallOrderClient.receive(any())).thenThrow(new RuntimeException("boom"));
+        when(mallOrderClient.confirmReceive(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.receiveOrder(1L, "ORDER123");
+
+        assertFalse(resp.isSuccess());
+        assertEquals("ORDER_RECEIVE_FAILED", resp.getCode());
+        verify(mallOrderClient).receive(argThat(body -> body instanceof Map<?, ?> m && "ORDER123".equals(m.get("tradeCode"))));
+        verify(mallOrderClient, never()).confirmReceive(any());
     }
 }

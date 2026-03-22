@@ -178,6 +178,30 @@ class RecommendationServiceTest {
     }
 
     @Test
+    void recommendDailyPicks_shouldUseMetadataNameAsTitle_whenTitleMissing() {
+        Document doc1 = new Document("id1", "商品名称: 华为笔记本\n描述: test", Map.of(
+                "id", 1001L,
+                "name", "华为笔记本 MateBook 14"
+        ));
+
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1));
+        when(chatClientBuilder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+
+        ProductRecommendationItem item = new ProductRecommendationItem();
+        item.setProductId("1001");
+        item.setTitle("");
+        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+
+        RecommendationResponse response = recommendationService.recommendDailyPicks();
+
+        assertEquals(1, response.getItems().size());
+        assertEquals("华为笔记本 MateBook 14", response.getItems().get(0).getTitle());
+    }
+
+    @Test
     void recommendPersonalized_shouldUseUserHistory() {
         // Arrange
         Long userId = 1L;

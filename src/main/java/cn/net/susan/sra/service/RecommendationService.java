@@ -279,6 +279,36 @@ public class RecommendationService {
                         })
                         .findFirst()
                         .ifPresent(doc -> {
+                            if (item.getProductId() == null || item.getProductId().trim().isEmpty()) {
+                                Object idObj = doc.getMetadata().get("id");
+                                if (idObj != null && !idObj.toString().trim().isEmpty()) {
+                                    item.setProductId(idObj.toString().trim());
+                                }
+                            }
+                            if (item.getTitle() == null || item.getTitle().trim().isEmpty()) {
+                                String name = null;
+                                if (doc.getMetadata().containsKey("name")) {
+                                    Object nameObj = doc.getMetadata().get("name");
+                                    if (nameObj != null && !nameObj.toString().trim().isEmpty()) {
+                                        name = nameObj.toString().trim();
+                                    }
+                                }
+                                if ((name == null || name.isEmpty()) && doc.getMetadata().containsKey("title")) {
+                                    Object titleObj = doc.getMetadata().get("title");
+                                    if (titleObj != null && !titleObj.toString().trim().isEmpty()) {
+                                        name = titleObj.toString().trim();
+                                    }
+                                }
+                                if ((name == null || name.isEmpty()) && doc.getMetadata().containsKey("productName")) {
+                                    Object productNameObj = doc.getMetadata().get("productName");
+                                    if (productNameObj != null && !productNameObj.toString().trim().isEmpty()) {
+                                        name = productNameObj.toString().trim();
+                                    }
+                                }
+                                if (name != null && !name.isEmpty()) {
+                                    item.setTitle(name);
+                                }
+                            }
                             if (doc.getMetadata().containsKey("coverUrl")) {
                                 Object coverUrlObj = doc.getMetadata().get("coverUrl");
                                 if (coverUrlObj != null && !coverUrlObj.toString().trim().isEmpty()) {

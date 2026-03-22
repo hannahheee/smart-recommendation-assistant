@@ -42,6 +42,7 @@ public class ShoppingAssistantService {
     private static final Pattern CART_ITEM_ID_MARKER_PATTERN = Pattern.compile("(?:条目ID|cartItemId)\\s*[:=]?\\s*(\\d+)");
     private static final Pattern PRODUCT_ID_MARKER_PATTERN = Pattern.compile("(?:商品ID|productId)\\s*[:=]?\\s*(\\d+)");
     private static final Pattern TARGET_QUANTITY_PATTERN = Pattern.compile("(?:改成|改为|设为|设置为|调整为|改到|变为|减到|减少到|调到)\\s*(\\d+)");
+    private static final Pattern ORDER_CODE_MARKER_PATTERN = Pattern.compile("(?:订单号|orderNo|orderCode|tradeCode|sn|code)\\s*[:=：]?\\s*([A-Za-z0-9_-]{6,})", Pattern.CASE_INSENSITIVE);
 
     /**
      * 处理用户聊天请求
@@ -85,6 +86,7 @@ public class ShoppingAssistantService {
         return s.contains("submitOrderFromSelectedCartItemsDetailed")
                 || s.contains("submitOrderDetailed")
                 || s.contains("queryMyOrdersDetailed")
+                || s.contains("cancelOrderDetailed")
                 || (s.contains("调用") && s.contains("submitOrder"));
     }
 
@@ -269,6 +271,24 @@ public class ShoppingAssistantService {
         String msg = message == null ? "" : message.trim();
         log.info("assistant.order.intent start, userId={}, messageLen={}", userId, msg.length());
 
+        if (isCancelOrderIntent(msg)) {
+            String code = extractOrderCodeForCancel(msg);
+            if (code == null || code.isBlank()) {
+                return "请提供要取消的订单号，例如：取消订单 202401011234";
+            }
+            ApiResponse<Object> resp = orderTools.cancelOrderDetailed(userId, code);
+            if (resp == null || !resp.isSuccess()) {
+                String errMsg = resp != null ? resp.getMessage() : "取消订单失败";
+                String displayMessage = errMsg != null ? errMsg.trim() : "";
+                if (displayMessage.isEmpty()) {
+                    displayMessage = "取消订单失败";
+                }
+                return displayMessage;
+            }
+            log.info("assistant.order.intent cancel_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            return "已为你提交取消订单请求，订单号：" + code + "。你可以在“我的订单”页面刷新查看状态。";
+        }
+
         if (isQueryOrderIntent(msg)) {
             ApiResponse<Object> resp = orderTools.queryMyOrdersDetailed(userId, 1, 20);
             if (resp == null || !resp.isSuccess()) {
@@ -434,6 +454,50 @@ public class ShoppingAssistantService {
             return false;
         }
         return s.contains("查看") || s.contains("看看") || s.contains("查询") || s.contains("展示") || s.contains("显示");
+    }
+
+    private boolean isCancelOrderIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("订单")) {
+            return false;
+        }
+        if (s.contains("取消订单") || s.contains("撤销订单") || s.contains("关闭订单")) {
+            return true;
+        }
+        return s.contains("取消") || s.contains("撤销") || s.contains("关闭");
+    }
+
+    private String extractOrderCodeForCancel(String message) {
+        if (message == null || message.isBlank()) {
+            return "";
+        }
+        Matcher m = ORDER_CODE_MARKER_PATTERN.matcher(message);
+        if (m.find()) {
+            String code = m.group(1);
+            return code != null ? code.trim() : "";
+        }
+        String compact = message.replaceAll("\\s+", " ").trim();
+        String[] parts = compact.split("[\\s,，、;；]+");
+        for (String p : parts) {
+            if (p == null) {
+                continue;
+            }
+            String token = p.trim();
+            if (token.length() >= 6 && token.length() <= 40 && token.chars().allMatch(ch -> Character.isLetterOrDigit(ch) || ch == '-' || ch == '_')) {
+                if (token.contains("订单") || token.contains("取消") || token.contains("撤销") || token.contains("关闭")) {
+                    continue;
+                }
+                return token;
+            }
+        }
+        Matcher num = Pattern.compile("(\\d{6,})").matcher(message);
+        if (num.find()) {
+            return num.group(1);
+        }
+        return "";
     }
 
     private boolean isQueryCartIntent(String message) {

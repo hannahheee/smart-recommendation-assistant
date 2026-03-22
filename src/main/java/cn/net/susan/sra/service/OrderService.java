@@ -124,6 +124,58 @@ public class OrderService {
         return ApiResponse.fail("ORDER_QUERY_FAILED", "查询订单失败（订单服务不可用或接口不匹配）");
     }
 
+    public ApiResponse<Object> cancelOrder(Long userId, String orderCode) {
+        long startNs = System.nanoTime();
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (code.isEmpty()) {
+            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
+        }
+        try {
+            Object raw = mallOrderClient.cancel(Map.of("tradeCode", code));
+            ApiResponse<Object> resp = toApiResponse(raw, "ORDER_CANCEL_FAILED", "取消订单失败", true);
+            if (resp != null && resp.isSuccess()) {
+                log.info("order.api.cancel success, userId={}, costMs={}",
+                        userId, (System.nanoTime() - startNs) / 1_000_000);
+                return resp;
+            }
+            if (resp != null && resp.getMessage() != null && !resp.getMessage().trim().isEmpty()) {
+                return ApiResponse.fail("ORDER_CANCEL_FAILED", resp.getMessage().trim());
+            }
+        } catch (Exception e) {
+            log.debug("order.api.cancel failed, userId={}, err={}", userId, e.toString());
+        }
+
+        log.warn("order.api.cancel failed, userId={}, costMs={}",
+                userId, (System.nanoTime() - startNs) / 1_000_000);
+        return ApiResponse.fail("ORDER_CANCEL_FAILED", "取消订单失败（订单服务不可用或接口不匹配）");
+    }
+
+    public ApiResponse<Object> receiveOrder(Long userId, String orderCode) {
+        long startNs = System.nanoTime();
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (code.isEmpty()) {
+            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
+        }
+        try {
+            Object raw = mallOrderClient.receive(Map.of("tradeCode", code));
+            ApiResponse<Object> resp = toApiResponse(raw, "ORDER_RECEIVE_FAILED", "确认收货失败", true);
+            if (resp != null && resp.isSuccess()) {
+                log.info("order.api.receive success, userId={}, costMs={}",
+                        userId, (System.nanoTime() - startNs) / 1_000_000);
+                return resp;
+            }
+            if (resp != null && resp.getMessage() != null && !resp.getMessage().trim().isEmpty()) {
+                return ApiResponse.fail("ORDER_RECEIVE_FAILED", resp.getMessage().trim());
+            }
+        } catch (Exception e) {
+            log.debug("order.api.receive failed, userId={}, err={}", userId, e.toString());
+        }
+
+        log.warn("order.api.receive failed, userId={}, costMs={}",
+                userId, (System.nanoTime() - startNs) / 1_000_000);
+        return ApiResponse.fail("ORDER_RECEIVE_FAILED", "确认收货失败（订单服务不可用或接口不匹配）");
+    }
+
     public ApiResponse<String> submitOrderByPayload(Object payload) {
         long startNs = System.nanoTime();
         try {
