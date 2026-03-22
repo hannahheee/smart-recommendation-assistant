@@ -55,7 +55,7 @@ public class ChatHistoryService {
             for (ChatHistoryEntryDocument doc : docs) {
                 entries.add(toEntry(doc));
             }
-            return new ChatHistoryResponse(sessionId, entries);
+            return new ChatHistoryResponse(sessionId, dedupeHistory(entries));
         } catch (DataAccessException e) {
             List<ChatHistoryEntry> local = localFallback.get(sessionId);
             List<ChatHistoryEntry> safe = local == null ? Collections.emptyList() : new ArrayList<>(local);
@@ -73,7 +73,7 @@ public class ChatHistoryService {
                 }
                 return ia.compareTo(ib);
             });
-            return new ChatHistoryResponse(sessionId, safe);
+            return new ChatHistoryResponse(sessionId, dedupeHistory(safe));
         }
     }
 
@@ -173,6 +173,106 @@ public class ChatHistoryService {
         }
     }
 
+    private List<ChatHistoryEntry> dedupeHistory(List<ChatHistoryEntry> entries) {
+        return dedupeRepeatedBlocks(dedupeAdjacentEntries(entries));
+    }
+
+    private List<ChatHistoryEntry> dedupeAdjacentEntries(List<ChatHistoryEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return Collections.emptyList();
+        }
+        List<ChatHistoryEntry> result = new ArrayList<>();
+        String lastKey = null;
+        for (ChatHistoryEntry e : entries) {
+            if (e == null) {
+                continue;
+            }
+            String key = buildDedupeKey(e);
+            if (key.equals(lastKey)) {
+                continue;
+            }
+            result.add(e);
+            lastKey = key;
+        }
+        return result;
+    }
+
+    private List<ChatHistoryEntry> dedupeRepeatedBlocks(List<ChatHistoryEntry> entries) {
+        if (entries == null || entries.isEmpty()) {
+            return Collections.emptyList();
+        }
+        int n = entries.size();
+        List<ChatHistoryEntry> result = new ArrayList<>(n);
+        int i = 0;
+        while (i < n) {
+            int repeatedBlockSize = matchRepeatedBlockSize(entries, i);
+            if (repeatedBlockSize > 0) {
+                for (int j = 0; j < repeatedBlockSize; j += 1) {
+                    result.add(entries.get(i + j));
+                }
+                i += repeatedBlockSize * 2;
+                continue;
+            }
+            result.add(entries.get(i));
+            i += 1;
+        }
+        return result;
+    }
+
+    private int matchRepeatedBlockSize(List<ChatHistoryEntry> entries, int startIndex) {
+        int n = entries.size();
+        for (int blockSize = 3; blockSize >= 2; blockSize -= 1) {
+            int secondStart = startIndex + blockSize;
+            int end = startIndex + blockSize * 2;
+            if (end > n) {
+                continue;
+            }
+            if (isSameBlock(entries, startIndex, secondStart, blockSize)) {
+                return blockSize;
+            }
+        }
+        return 0;
+    }
+
+    private boolean isSameBlock(List<ChatHistoryEntry> entries, int aStart, int bStart, int blockSize) {
+        for (int j = 0; j < blockSize; j += 1) {
+            ChatHistoryEntry a = entries.get(aStart + j);
+            ChatHistoryEntry b = entries.get(bStart + j);
+            if (a == null || b == null) {
+                return false;
+            }
+            String aKey = buildDedupeKey(a);
+            String bKey = buildDedupeKey(b);
+            if (!aKey.equals(bKey)) {
+                return false;
+            }
+            Instant ta = a.getCreatedAt();
+            Instant tb = b.getCreatedAt();
+            if (ta != null && tb != null) {
+                long seconds = Math.abs(ta.getEpochSecond() - tb.getEpochSecond());
+                if (seconds > 5) {
+                    return false;
+                }
+            }
+        }
+        return true;
+    }
+
+    private String buildDedupeKey(ChatHistoryEntry entry) {
+        String role = entry.getRole() != null ? entry.getRole().trim() : "";
+        String kind = entry.getKind() != null ? entry.getKind().trim() : "";
+        String text = entry.getText() != null ? entry.getText().trim() : "";
+        String payload = "";
+        try {
+            if (entry.getPayload() != null && !entry.getPayload().isEmpty()) {
+                payload = objectMapper.writeValueAsString(entry.getPayload());
+            }
+        } catch (Exception ignored) {
+            payload = String.valueOf(entry.getPayload());
+        }
+        return role + "|" + kind + "|" + text + "|" + payload;
+    }
+
     private ChatHistoryEntry toEntry(ChatHistoryEntryDocument doc) {
         ChatHistoryEntry entry = new ChatHistoryEntry();
         entry.setId(doc.getId());
@@ -199,4 +299,3 @@ public class ChatHistoryService {
         return doc;
     }
 }
-

@@ -7,6 +7,7 @@ import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.tool.CartTools;
 import cn.net.susan.sra.tool.OrderTools;
 import cn.net.susan.sra.tool.ProductTools;
+import java.util.Map;
 import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -90,5 +91,16 @@ class ShoppingAssistantOrderActionTest {
         assertTrue(answer.contains("ORDER999"));
         verify(orderTools).submitOrderDetailed(eq(1L), eq(List.of("10", "11")));
     }
-}
 
+    @Test
+    void handleOrderAction_shouldCancelOrder_whenUserAsksCancelWithOrderNo() {
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        when(orderTools.cancelOrderDetailed(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        String answer = service.handleOrderAction(1L, "取消订单 ORDER123");
+
+        assertTrue(answer.contains("取消订单"));
+        assertTrue(answer.contains("ORDER123"));
+        verify(orderTools).cancelOrderDetailed(1L, "ORDER123");
+    }
+}

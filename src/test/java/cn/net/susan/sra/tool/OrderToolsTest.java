@@ -4,6 +4,7 @@ import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.OrderService;
 import java.util.List;
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
@@ -47,5 +48,28 @@ class OrderToolsTest {
         assertTrue(cartSelectionService.getSelection(1L).isEmpty());
         verify(orderService).submitOrder(eq(1L), eq(List.of("10", "11")));
     }
-}
 
+    @Test
+    void cancelOrderDetailed_shouldDelegateToService() {
+        CartSelectionService cartSelectionService = new CartSelectionService();
+        OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+        when(orderService.cancelOrder(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        ApiResponse<Object> resp = orderTools.cancelOrderDetailed(1L, "ORDER123");
+
+        assertTrue(resp.isSuccess());
+        verify(orderService).cancelOrder(1L, "ORDER123");
+    }
+
+    @Test
+    void receiveOrderDetailed_shouldDelegateToService() {
+        CartSelectionService cartSelectionService = new CartSelectionService();
+        OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+        when(orderService.receiveOrder(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        ApiResponse<Object> resp = orderTools.receiveOrderDetailed(1L, "ORDER123");
+
+        assertTrue(resp.isSuccess());
+        verify(orderService).receiveOrder(1L, "ORDER123");
+    }
+}

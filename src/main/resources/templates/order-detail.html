@@ -457,21 +457,21 @@
         const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
         if (!s) {
-            return { label: "订单处理中", color: "var(--text-secondary)" };
+            return { tab: "ALL", label: "订单处理中", color: "var(--text-secondary)" };
         }
         if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
-            return { label: s1 || "待付款", color: "#F97316" };
+            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
         }
         if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
-            return { label: s1 || "待发货", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)" };
         }
         if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
-            return { label: s1 || "待收货", color: "#10B981" };
+            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981" };
         }
         if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
-            return { label: s1 || "已完成", color: "var(--text-secondary)" };
+            return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
         }
-        return { label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+        return { tab: "ALL", label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
     }
 
     function extractOrderItems(order) {
@@ -488,6 +488,28 @@
             }
         }
         return [];
+    }
+
+    function unwrapOrderDetailPayload(payload) {
+        if (!payload || typeof payload !== "object") {
+            return payload;
+        }
+        const d = payload.data && typeof payload.data === "object" ? payload.data : null;
+        if (d) {
+            return unwrapOrderDetailPayload(d);
+        }
+        const order = payload.order && typeof payload.order === "object" ? payload.order : null;
+        const trade = payload.trade && typeof payload.trade === "object" ? payload.trade : null;
+        const root = order || trade;
+        if (!root) {
+            return payload;
+        }
+        const merged = { ...root };
+        const items = payload.items || payload.orderItems || payload.orderItemList || payload.skuList || payload.detailList;
+        if (merged.items == null && Array.isArray(items)) {
+            merged.items = items;
+        }
+        return merged;
     }
 
     function getQueryParam(name) {
@@ -522,6 +544,95 @@
         return { ok: true, data: unwrapData(json), raw: json, status: resp.status };
     }
 
+    let currentUserId = null;
+
+    async function cancelOrderOnServer(userId, orderNo) {
+        if (userId == null) {
+            return { ok: false, message: "请先登录再操作" };
+        }
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        try {
+            const resp = await fetch("/api/order/cancel", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ tradeCode: code })
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty) {
+                return { ok: false, message: "取消订单失败" };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: json.message || "取消订单失败" };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "取消订单失败" };
+        }
+    }
+
+    async function receiveOrderOnServer(userId, orderNo) {
+        if (userId == null) {
+            return { ok: false, message: "请先登录再操作" };
+        }
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        try {
+            const resp = await fetch("/api/order/receive", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                credentials: "include",
+                body: JSON.stringify({ tradeCode: code })
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty) {
+                return { ok: false, message: "确认收货失败" };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: json.message || "确认收货失败" };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "确认收货失败" };
+        }
+    }
+
+    function buildActionButtonsHtml(statusTab, orderNo) {
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return "";
+        }
+        const btnStyle = "padding:0.55rem 0.9rem; border-radius:0.75rem; border:1px solid var(--border-color); background:#fff; font-weight:700; cursor:pointer;";
+        const primaryBtnStyle = btnStyle + " border-color: var(--primary-color); color: var(--primary-color);";
+        const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
+
+        const buttons = [];
+        if (statusTab === "WAIT_PAY" || statusTab === "WAIT_DELIVERY") {
+            buttons.push(`<button type="button" data-action="cancel" style="${dangerBtnStyle}">取消订单</button>`);
+        }
+        if (statusTab === "WAIT_RECEIVE") {
+            buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
+        }
+        if (statusTab === "FINISHED") {
+            buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
+        }
+        if (!buttons.length) {
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
+        }
+        return `
+            <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border-color); display:flex; gap:0.6rem; justify-content:flex-end; flex-wrap:wrap;">
+                ${buttons.join("")}
+            </div>
+        `;
+    }
+
     function renderOrderDetail(payload) {
         const wrap = document.getElementById("orderDetailWrap");
         if (!wrap) {
@@ -532,7 +643,8 @@
             return;
         }
 
-        const order = payload && typeof payload === "object" ? payload : { raw: payload };
+        const unwrapped = unwrapOrderDetailPayload(payload);
+        const order = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
         if (order && typeof order === "object") {
             const hasErrorCode = order.code !== undefined && order.code !== null;
             const hasErrorMessage = typeof order.message === "string" && order.message.trim();
@@ -548,7 +660,8 @@
                 return;
             }
         }
-        const orderNo = pickFirstString(order, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]) || pickFirstString(order, ["orderId", "id"]) || "—";
+        const orderNo = pickFirstString(order, ["orderNo", "orderSn", "sn", "code", "orderCode", "tradeCode"]) || pickFirstString(order, ["orderId", "id"]) || "—";
+        const orderOpsCode = pickFirstString(order, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || orderNo;
         const createdAt = pickFirstString(order, ["createTime", "createdAt", "createAt", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "createAt", "orderTime"]);
         const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
         const statusCode = pickFirstString(order, ["status", "orderStatus", "state"]);
@@ -625,11 +738,48 @@
             </div>
 
             ${receiverHtml}
+            ${buildActionButtonsHtml(st.tab, orderOpsCode)}
         `;
+
+        wrap.querySelectorAll("button[data-action]").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                const action = btn.dataset.action;
+                if (action === "cancel") {
+                    btn.disabled = true;
+                    btn.textContent = "取消中...";
+                    const r = await cancelOrderOnServer(currentUserId, orderOpsCode);
+                    if (!r || !r.ok) {
+                        alert(r && r.message ? r.message : "取消订单失败");
+                    }
+                    const result = await fetchOrderDetailFromMall(orderOpsCode);
+                    renderOrderDetail(result && result.ok ? result.data : (result ? result.raw : null));
+                    return;
+                }
+                if (action === "receive") {
+                    btn.disabled = true;
+                    btn.textContent = "确认中...";
+                    const r = await receiveOrderOnServer(currentUserId, orderOpsCode);
+                    if (!r || !r.ok) {
+                        alert(r && r.message ? r.message : "确认收货失败");
+                    }
+                    const result = await fetchOrderDetailFromMall(orderOpsCode);
+                    renderOrderDetail(result && result.ok ? result.data : (result ? result.raw : null));
+                    return;
+                }
+                if (action === "review") {
+                    alert("评价功能待接入：可在订单服务侧补齐评价接口后再对接");
+                    return;
+                }
+                if (action === "afterSale") {
+                    alert("售后功能待接入：可在订单服务侧补齐售后接口后再对接");
+                }
+            });
+        });
     }
 
     document.addEventListener("DOMContentLoaded", async () => {
         const profile = await initSidebarUserProfile();
+        currentUserId = profile && profile.userId != null ? profile.userId : null;
         const code = getQueryParam("code") || getQueryParam("orderNo");
 
         const wrap = document.getElementById("orderDetailWrap");

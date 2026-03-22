@@ -46,5 +46,14 @@ public class OrderTools {
     public ApiResponse<Object> queryMyOrdersDetailed(Long userId, Integer pageNo, Integer pageSize) {
         return orderService.queryOrders(userId, pageNo, pageSize);
     }
-}
 
+    @Tool(description = "取消订单。参数：userId、orderCode。返回 ApiResponse：success、code、message、data(取消结果)。")
+    public ApiResponse<Object> cancelOrderDetailed(Long userId, String orderCode) {
+        return orderService.cancelOrder(userId, orderCode);
+    }
+
+    @Tool(description = "确认收货。参数：userId、orderCode。返回 ApiResponse：success、code、message、data(确认收货结果)。")
+    public ApiResponse<Object> receiveOrderDetailed(Long userId, String orderCode) {
+        return orderService.receiveOrder(userId, orderCode);
+    }
+}

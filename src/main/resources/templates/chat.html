@@ -343,6 +343,10 @@
         if (!kind) {
             return null;
         }
+        const appendToServer = !!(entry && entry.appendToServer === true);
+        if (!appendToServer && (kind === "text" || kind === "products" || kind === "cart")) {
+            return null;
+        }
         const role = entry.role ? String(entry.role) : (kind === "text" ? "" : "ai");
         if (!role) {
             return null;
@@ -497,6 +501,14 @@
                 const selectedItems = payload.selectedItems && Array.isArray(payload.selectedItems) ? payload.selectedItems : [];
                 const submitPayload = payload.submitPayload || null;
                 renderOrderConfirmationInChat(selectedItems, { persist: false, skipConfirmRequest: true, submitPayload, createdAt });
+                return;
+            }
+            if (kind === "order-detail") {
+                const order = payload.order || null;
+                const wrap = createOrReuseAiMessageByKind("order-detail", { createdAt });
+                if (wrap && wrap.content) {
+                    renderOrderDetailMessageContent(wrap.content, order, { persist: false, createdAt });
+                }
                 return;
             }
             if (kind === "order-submitted") {
@@ -783,6 +795,113 @@
         return "";
     }
 
+    function getRecommendedProductTitle(item) {
+        if (!item || typeof item !== "object") {
+            return "";
+        }
+        const direct = pickFirstString(item, ["title", "productName", "name", "skuName", "spuName", "goodsName", "productTitle", "subject", "mainTitle"]);
+        if (direct) {
+            return direct;
+        }
+        const nested = item.product || item.spu || item.goods || item.detail;
+        if (nested && typeof nested === "object") {
+            return getRecommendedProductTitle(nested);
+        }
+        return "";
+    }
+
+    function getRecommendedProductCoverUrl(item) {
+        if (!item || typeof item !== "object") {
+            return "";
+        }
+        const direct = pickFirstString(item, ["coverUrl", "pic", "image", "img", "cover", "productPic", "picture", "mainPicture", "thumb", "thumbnail"]);
+        if (direct) {
+            return direct;
+        }
+        const nested = item.product || item.spu || item.goods || item.detail;
+        if (nested && typeof nested === "object") {
+            return getRecommendedProductCoverUrl(nested);
+        }
+        return "";
+    }
+
+    function getRecommendedProductSpec(item) {
+        if (!item || typeof item !== "object") {
+            return "";
+        }
+        const direct = pickFirstString(item, ["spec", "skuSpec", "model", "attr", "attrs", "spData", "specification"]);
+        if (direct) {
+            return direct;
+        }
+        const nested = item.product || item.spu || item.goods || item.detail;
+        if (nested && typeof nested === "object") {
+            return getRecommendedProductSpec(nested);
+        }
+        return "";
+    }
+
+    function getRecommendedProductPrice(item) {
+        if (!item || typeof item !== "object") {
+            return null;
+        }
+        const directNum = pickFirstNumber(item, ["price", "salePrice", "minPrice", "payPrice", "unitPrice", "amount"]);
+        if (directNum != null) {
+            return directNum;
+        }
+        const directText = pickFirstString(item, ["price", "salePrice", "minPrice", "payPrice", "unitPrice", "amount"]);
+        if (directText) {
+            const n = Number(directText);
+            return Number.isFinite(n) ? n : null;
+        }
+        const nested = item.product || item.spu || item.goods || item.detail;
+        if (nested && typeof nested === "object") {
+            return getRecommendedProductPrice(nested);
+        }
+        return null;
+    }
+
+    function getRecommendedProductSaleCount(item) {
+        if (!item || typeof item !== "object") {
+            return null;
+        }
+        const direct = pickFirstNumber(item, ["saleCount", "sales", "sold", "sale", "salesVolume"]);
+        if (direct != null) {
+            return direct;
+        }
+        const nested = item.product || item.spu || item.goods || item.detail;
+        if (nested && typeof nested === "object") {
+            return getRecommendedProductSaleCount(nested);
+        }
+        return null;
+    }
+
+    function getRecommendedProductRemainQuantity(item) {
+        if (!item || typeof item !== "object") {
+            return null;
+        }
+        const direct = pickFirstNumber(item, ["remainQuantity", "stock", "stockNum", "inventory", "quantity", "inventoryQuantity"]);
+        if (direct != null) {
+            return direct;
+        }
+        const nested = item.product || item.spu || item.goods || item.detail;
+        if (nested && typeof nested === "object") {
+            return getRecommendedProductRemainQuantity(nested);
+        }
+        return null;
+    }
+
+    function normalizeRecommendedProductForChat(raw) {
+        const item = raw && typeof raw === "object" ? raw : { raw };
+        const title = getRecommendedProductTitle(item);
+        const coverUrl = getRecommendedProductCoverUrl(item);
+        const price = getRecommendedProductPrice(item);
+        const spec = getRecommendedProductSpec(item);
+        const saleCount = getRecommendedProductSaleCount(item);
+        const remainQuantity = getRecommendedProductRemainQuantity(item);
+        const inStock = item.inStock !== undefined ? item.inStock : (remainQuantity != null ? remainQuantity > 0 : undefined);
+        return { ...item, title, coverUrl, price, spec, saleCount, remainQuantity, inStock };
+    }
+
     function applyAddedButtonStyle(btn) {
         if (!btn) {
             return;
@@ -962,6 +1081,36 @@
     }
 
     let chatSessionId = null;
+    const chatOrderStatusOverrides = new Map();
+
+    function setChatOrderStatusOverride(orderCode, status) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return;
+        }
+        const s = status && typeof status === "object" ? status : null;
+        if (!s) {
+            return;
+        }
+        chatOrderStatusOverrides.set(code, { status: s, expiresAt: Date.now() + 60_000 });
+    }
+
+    function getChatOrderStatusOverride(orderCode) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return null;
+        }
+        const v = chatOrderStatusOverrides.get(code) || null;
+        if (!v) {
+            return null;
+        }
+        const exp = typeof v.expiresAt === "number" ? v.expiresAt : 0;
+        if (exp > 0 && Date.now() > exp) {
+            chatOrderStatusOverrides.delete(code);
+            return null;
+        }
+        return v.status || null;
+    }
     async function sendMessageFromText(text, meta) {
         const normalized = String(text || "").trim();
         if (!normalized) {
@@ -1151,7 +1300,13 @@
             payload: { orderNo: result.orderNo ? String(result.orderNo) : "" }
         });
         clearChatPendingOrderConfirm();
-        renderOrdersInChatByUserId(currentUserId).catch(() => {});
+        if (result.orderNo) {
+            removeExistingAiMessageByKind("order-list");
+            const resolved = await resolveOrderDetailCodeByToken(currentUserId, String(result.orderNo));
+            renderOrderDetailInChatByCode(resolved || String(result.orderNo), { createdAt: new Date().toISOString() }).catch(() => {});
+        } else {
+            renderOrdersInChatByUserId(currentUserId).catch(() => {});
+        }
         return true;
     }
 
@@ -1286,14 +1441,14 @@
     async function tryHandleChatOrderFlow(text) {
         const orderConfirmEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
         if (orderConfirmEl && isOrderCancelShortcut(text)) {
-            addMessage(String(text || ""), "user");
+            addMessage(String(text || ""), "user", { appendToServer: true });
             removeExistingAiMessageByKind("order-confirm");
             clearChatPendingOrderConfirm();
-            addMessage("已取消下单，如需继续请在购物车重新选择商品。", "ai");
+            addMessage("已取消下单，如需继续请在购物车重新选择商品。", "ai", { appendToServer: true });
             return true;
         }
         if (orderConfirmEl && isOrderConfirmShortcut(text)) {
-            addMessage(String(text || ""), "user");
+            addMessage(String(text || ""), "user", { appendToServer: true });
             if (currentUserId == null) {
                 window.location.href = "/login";
                 return true;
@@ -1305,11 +1460,15 @@
         const cartVisible = isChatCartVisible();
         const hasBuyKeyword = normalized.includes("购买") || normalized.includes("买");
         const hasCheckoutKeyword = normalized.includes("结账") || normalized.includes("结算") || normalized.includes("下单") || normalized.includes("提交");
-        const buyOnCart = cartVisible && (hasCheckoutKeyword || (hasBuyKeyword && Array.isArray(chatCartItems) && chatCartItems.length > 0));
+        const isQuickBuyCommand = normalized === "购买商品" || normalized === "购买" || normalized === "买";
+        const indices = parseOrdinalIndices(text);
+        const ids = parseCartItemIdsFromText(text);
+        const hasExplicitSelection = isAllCartOrderIntent(text) || indices.length > 0 || ids.length > 0;
+        const buyOnCart = cartVisible && (hasCheckoutKeyword || isQuickBuyCommand || (hasBuyKeyword && hasExplicitSelection));
         if (!buyOnCart && !isPotentialOrderSubmitIntent(text)) {
             return false;
         }
-        addMessage(String(text || ""), "user");
+        addMessage(String(text || ""), "user", { appendToServer: true });
         if (currentUserId == null) {
             window.location.href = "/login";
             return true;
@@ -1317,14 +1476,16 @@
         const cart = await loadChatCartByUserId(String(currentUserId));
         const items = flattenCartItems(cart);
         if (!items.length) {
-            addMessage("购物车暂无商品，无法下单。", "ai");
-            return true;
+            if (normalized.includes("购物车") || hasCheckoutKeyword || isQuickBuyCommand || hasExplicitSelection || isPotentialOrderSubmitIntent(text)) {
+                addMessage("购物车暂无商品，无法下单。", "ai", { appendToServer: true });
+                return true;
+            }
+            return false;
         }
         let selectedItems = [];
         if (isAllCartOrderIntent(text)) {
             selectedItems = items.slice();
         } else {
-            const indices = parseOrdinalIndices(text);
             indices.forEach(i => {
                 const it = items[i - 1];
                 if (it) {
@@ -1332,7 +1493,6 @@
                 }
             });
             if (!selectedItems.length) {
-                const ids = parseCartItemIdsFromText(text);
                 if (ids.length) {
                     selectedItems = items.filter(it => it && it.id != null && ids.includes(String(it.id)));
                 }
@@ -1345,7 +1505,7 @@
             }
         }
         if (!selectedItems.length) {
-            addMessage("我没有识别到要下单的购物车商品，请回复“购物车第1个和第2个下单”或先在购物车勾选后点“去结算”。", "ai");
+            addMessage("我没有识别到要下单的购物车商品，请回复“购物车第1个和第2个下单”或先在购物车勾选后点“去结算”。", "ai", { appendToServer: true });
             return true;
         }
         setChatCartSelectionByItems(items, selectedItems);
@@ -1354,6 +1514,345 @@
         } catch (e) {
         }
         renderOrderConfirmationInChat(selectedItems);
+        return true;
+    }
+
+    function isOrderQueryChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (!s.includes("订单")) {
+            return false;
+        }
+        if (s.includes("取消") || s.includes("撤销") || s.includes("关闭")) {
+            return false;
+        }
+        if (s === "订单" || s === "我的订单" || s === "查看订单" || s === "订单列表") {
+            return true;
+        }
+        return s.includes("查看") || s.includes("看看") || s.includes("查询") || s.includes("展示") || s.includes("显示") || s.includes("搜索") || s.includes("筛选") || s.includes("找");
+    }
+
+    function isOrderCancelChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (!s.includes("订单")) {
+            return false;
+        }
+        return s.includes("取消") || s.includes("撤销") || s.includes("关闭");
+    }
+
+    function isOrderDetailChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s === "查看订单" || s === "订单" || s === "我的订单" || s === "订单列表") {
+            return false;
+        }
+        if (s.includes("订单列表")) {
+            return false;
+        }
+        if (s === "订单详情" || s.includes("订单详情") || (s.includes("订单") && s.includes("详情"))) {
+            return true;
+        }
+        if (!s.includes("订单")) {
+            return false;
+        }
+        if (s.includes("最近一次") || s.includes("最近一笔") || s.includes("最近一单") || s.includes("最近订单") || s.includes("最新订单") || s.includes("上一笔订单") || s.includes("上一次订单")) {
+            return true;
+        }
+        return (s.includes("查看") || s.includes("看看") || s.includes("查询") || s.includes("展示") || s.includes("显示"))
+            && (s.includes("最近") || s.includes("最新") || s.includes("上一笔") || s.includes("上一次"));
+    }
+
+    function extractOrderQueryKeywordText(text) {
+        let s = String(text || "").trim();
+        if (!s) {
+            return "";
+        }
+        s = s.replace(/[：:]/g, " ");
+        s = s.replace(/(帮我|麻烦|请|我要|我想|想要|帮忙)/g, " ");
+        s = s.replace(/(查询|查看|看看|搜索|找|筛选|展示|显示)/g, " ");
+        s = s.replace(/(订单列表|我的订单|订单)/g, " ");
+        s = s.replace(/\s+/g, " ").trim();
+        return s;
+    }
+
+    function extractOrderCodeFromText(text) {
+        const raw = String(text || "");
+        if (!raw.trim()) {
+            return "";
+        }
+        const marker = raw.match(/(?:订单号|orderNo|orderCode|tradeCode|sn|code)\s*[:=：]?\s*([A-Za-z0-9_-]{6,})/i);
+        if (marker && marker[1]) {
+            return String(marker[1]).trim();
+        }
+        const tokens = raw.split(/[\s,，、;；]+/).map(t => String(t || "").trim()).filter(Boolean);
+        for (const t of tokens) {
+            const token = String(t || "").trim();
+            if (token.length >= 6 && token.length <= 40 && /^[A-Za-z0-9_-]+$/.test(token)) {
+                if (token.includes("订单") || token.includes("取消") || token.includes("撤销") || token.includes("关闭")) {
+                    continue;
+                }
+                return token;
+            }
+        }
+        const digits = raw.match(/(\d{6,})/);
+        return digits && digits[1] ? String(digits[1]).trim() : "";
+    }
+
+    function applyOrderListKeywordFromChat(next) {
+        const wrap = document.querySelector('.message.ai[data-chat-kind="order-list"]');
+        if (!wrap) {
+            return false;
+        }
+        const input = wrap.querySelector('input[type="text"]');
+        if (!input) {
+            return false;
+        }
+        input.value = String(next || "").trim();
+        const btns = Array.from(wrap.querySelectorAll("button"));
+        const searchBtn = btns.find(b => (b && String(b.textContent || "").trim()) === "搜索");
+        if (searchBtn) {
+            searchBtn.click();
+            return true;
+        }
+        input.dispatchEvent(new KeyboardEvent("keypress", { key: "Enter" }));
+        return true;
+    }
+
+    function extractOrderNoFromOrderObject(order) {
+        if (!order || typeof order !== "object") {
+            return "";
+        }
+        return pickFirstString(order, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]) || pickFirstString(order, ["orderId", "id"]) || "";
+    }
+
+    function extractOrderTradeCodeFromOrderObject(order) {
+        if (!order || typeof order !== "object") {
+            return "";
+        }
+        return pickFirstString(order, ["tradeCode", "orderCode"]) || "";
+    }
+
+    function selectOrderDetailCodeFromOrder(order) {
+        if (!order || typeof order !== "object") {
+            return "";
+        }
+        return pickFirstString(order, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || "";
+    }
+
+    function findOrderByToken(orders, token) {
+        const list = Array.isArray(orders) ? orders.filter(Boolean) : [];
+        const t = String(token || "").trim();
+        if (!t) {
+            return null;
+        }
+        for (const o of list) {
+            const no = extractOrderNoFromOrderObject(o);
+            if (no && String(no) === t) {
+                return o;
+            }
+            const candidates = [
+                pickFirstString(o, ["orderNo", "orderSn", "sn"]),
+                pickFirstString(o, ["code", "orderCode", "tradeCode"])
+            ].filter(Boolean).map(x => String(x));
+            if (candidates.includes(t)) {
+                return o;
+            }
+        }
+        return null;
+    }
+
+    function coerceOrderCreatedAtMs(order) {
+        if (!order || typeof order !== "object") {
+            return 0;
+        }
+        const raw = pickFirstString(order, ["createTime", "createdAt", "createAt", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "createAt", "orderTime"]);
+        if (raw == null) {
+            return 0;
+        }
+        if (typeof raw === "string" && raw.trim()) {
+            const ms = Date.parse(raw.trim());
+            return Number.isNaN(ms) ? 0 : ms;
+        }
+        const n = typeof raw === "number" ? raw : Number(raw);
+        if (!Number.isFinite(n)) {
+            return 0;
+        }
+        return n > 10_000_000_000 ? n : n * 1000;
+    }
+
+    function pickLatestOrderNoFromOrders(orders) {
+        const list = Array.isArray(orders) ? orders.filter(Boolean) : [];
+        let bestNo = "";
+        let bestMs = 0;
+        list.forEach(o => {
+            const no = extractOrderNoFromOrderObject(o);
+            if (!no) {
+                return;
+            }
+            const ms = coerceOrderCreatedAtMs(o);
+            if (!bestNo || ms >= bestMs) {
+                bestNo = no;
+                bestMs = ms;
+            }
+        });
+        return bestNo;
+    }
+
+    async function resolveOrderDetailCodeByToken(userId, token) {
+        const t = String(token || "").trim();
+        if (!t) {
+            return "";
+        }
+        const orders = await fetchOrdersFromMall(userId, "ALL", { pageNo: 1, pageSize: 20 });
+        const matched = findOrderByToken(orders, t);
+        if (matched) {
+            return selectOrderDetailCodeFromOrder(matched) || t;
+        }
+        const latest = pickLatestOrderNoFromOrders(orders);
+        return latest || t;
+    }
+
+    function pickLatestOrderNoFromChatHistory() {
+        const list = Array.isArray(chatHistory) ? chatHistory : [];
+        for (let i = list.length - 1; i >= 0; i -= 1) {
+            const e = list[i];
+            if (!e || typeof e !== "object") {
+                continue;
+            }
+            const kind = e.kind ? String(e.kind) : "";
+            if (kind === "order-submitted") {
+                const orderNo = e.payload && e.payload.orderNo ? String(e.payload.orderNo) : "";
+                if (orderNo.trim()) {
+                    return orderNo.trim();
+                }
+            }
+            if (kind === "order-detail") {
+                const order = e.payload && e.payload.order ? e.payload.order : null;
+                const tradeCode = extractOrderTradeCodeFromOrderObject(order);
+                if (tradeCode) {
+                    return tradeCode;
+                }
+                const fallbackNo = extractOrderNoFromOrderObject(order);
+                if (fallbackNo) {
+                    return fallbackNo;
+                }
+            }
+            if (kind === "order-list") {
+                const orders = (e.payload && Array.isArray(e.payload.orders)) ? e.payload.orders : (Array.isArray(e.orders) ? e.orders : []);
+                const order = findOrderByToken(orders, pickLatestOrderNoFromOrders(orders));
+                const tradeCode = extractOrderTradeCodeFromOrderObject(order);
+                if (tradeCode) {
+                    return tradeCode;
+                }
+                const orderNo = pickLatestOrderNoFromOrders(orders);
+                if (orderNo) {
+                    return orderNo;
+                }
+            }
+        }
+        return "";
+    }
+
+    function pickOrderOpsCodeFromVisibleOrderDetail() {
+        const wrap = document.querySelector('.message.ai[data-chat-kind="order-detail"]');
+        if (!wrap) {
+            return "";
+        }
+        const content = wrap.querySelector(".message-content");
+        const ds = content && content.dataset ? content.dataset : null;
+        const tradeCode = ds && ds.orderTradeCode ? String(ds.orderTradeCode || "").trim() : "";
+        if (tradeCode) {
+            return tradeCode;
+        }
+        const fallback = ds && ds.orderOpsCode ? String(ds.orderOpsCode || "").trim() : "";
+        return fallback;
+    }
+
+    async function tryHandleChatOrdersQueryOrCancel(text) {
+        const isDetail = isOrderDetailChatIntent(text);
+        const isQuery = isOrderQueryChatIntent(text);
+        const isCancel = isOrderCancelChatIntent(text);
+        if (!isDetail && !isQuery && !isCancel) {
+            return false;
+        }
+        addMessage(String(text || ""), "user", { appendToServer: true });
+        if (currentUserId == null) {
+            window.location.href = "/login";
+            return true;
+        }
+        if (isDetail) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickLatestOrderNoFromChatHistory();
+            if (code) {
+                removeExistingAiMessageByKind("order-list");
+                addTypingIndicator();
+                try {
+                    await renderOrderDetailInChatByCode(code, { createdAt: new Date().toISOString() });
+                } finally {
+                    removeTypingIndicator();
+                }
+                return true;
+            }
+            const orders = await fetchOrdersFromMall(currentUserId, "ALL", { pageNo: 1, pageSize: 20 });
+            const latest = pickLatestOrderNoFromOrders(orders);
+            if (!latest) {
+                addMessage("暂未查询到订单。你可以先说“查看订单”看看订单列表。", "ai", { appendToServer: true });
+                return true;
+            }
+            removeExistingAiMessageByKind("order-list");
+            addTypingIndicator();
+            try {
+                await renderOrderDetailInChatByCode(latest, { createdAt: new Date().toISOString() });
+            } finally {
+                removeTypingIndicator();
+            }
+            return true;
+        }
+        if (isCancel) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
+            if (!code) {
+                addMessage("未找到可取消的订单，请先打开订单详情或提供订单号，例如：取消订单 202401011234", "ai", { appendToServer: true });
+                return true;
+            }
+            addTypingIndicator();
+            let result;
+            try {
+                result = await cancelOrderOnServer(currentUserId, code);
+            } finally {
+                removeTypingIndicator();
+            }
+            if (!result || !result.ok) {
+                addMessage(result && result.message ? String(result.message) : "取消订单失败", "ai", { appendToServer: true });
+                return true;
+            }
+            setChatOrderStatusOverride(code, { tab: "ALL", label: "已取消", color: "#EF4444" });
+            addMessage("已为你提交取消订单请求，订单号：" + code + "。", "ai", { appendToServer: true });
+            removeExistingAiMessageByKind("order-list");
+            addTypingIndicator();
+            try {
+                await renderOrderDetailInChatByCode(code, { createdAt: new Date().toISOString() });
+            } finally {
+                removeTypingIndicator();
+            }
+            return true;
+        }
+
+        const kw = extractOrderQueryKeywordText(text);
+        const hasOrderList = !!document.querySelector('.message.ai[data-chat-kind="order-list"]');
+        if (!hasOrderList) {
+            await renderOrdersInChatByUserId(currentUserId);
+        }
+        if (kw) {
+            applyOrderListKeywordFromChat(kw);
+        }
         return true;
     }
 
@@ -1387,7 +1886,7 @@
             return false;
         }
         if (currentUserId == null) {
-            addMessage(String(text || ""), "user");
+            addMessage(String(text || ""), "user", { appendToServer: true });
             window.location.href = "/login";
             return true;
         }
@@ -1407,13 +1906,13 @@
         } else if (list.length === 1) {
             targets = [list[0]];
         } else if (normalized.includes("购买") || normalized.includes("买") || normalized.includes("加入") || normalized.includes("添加") || normalized.includes("加购")) {
-            addMessage(String(text || ""), "user");
-            addMessage("请告诉我要购买/加入购物车的是商品列表中的第几个，例如“买第1个”。", "ai");
+            addMessage(String(text || ""), "user", { appendToServer: true });
+            addMessage("请告诉我要购买/加入购物车的是商品列表中的第几个，例如“买第1个”。", "ai", { appendToServer: true });
             return true;
         } else {
             return false;
         }
-        addMessage(String(text || ""), "user");
+        addMessage(String(text || ""), "user", { appendToServer: true });
         for (const item of targets) {
             const pid = getRecommendedProductId(item);
             if (!pid) {
@@ -1422,16 +1921,16 @@
             try {
                 await addProductToCartByProductId(pid);
             } catch (e) {
-                addMessage("抱歉，添加购物车失败", "ai");
+                addMessage("抱歉，添加购物车失败", "ai", { appendToServer: true });
                 return true;
             }
         }
         await loadHeaderCartBadge(currentUserId);
         const freshCart = await loadChatCartByUserId(String(currentUserId));
         if (freshCart) {
-            renderCartInChat(freshCart);
+            renderCartInChat(freshCart, { appendToServer: true });
         }
-        addMessage("已为你加入购物车。你可以在购物车勾选后点“去结算”，或回复“购买商品”直接下单。", "ai");
+        addMessage("已为你加入购物车。你可以在购物车勾选后点“去结算”，或回复“购买商品”直接下单。", "ai", { appendToServer: true });
         return true;
     }
 
@@ -1442,6 +1941,10 @@
             return;
         }
         input.value = "";
+        const handledOrders = await tryHandleChatOrdersQueryOrCancel(text);
+        if (handledOrders) {
+            return;
+        }
         const kind = getLatestChatKind(["order-confirm", "cart", "products", "order-list"]);
         if (kind === "cart" || kind === "order-confirm") {
             const handled = await tryHandleChatOrderFlow(text);
@@ -1615,7 +2118,7 @@
         container.scrollTop = container.scrollHeight;
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist && (type === "ai" || type === "user")) {
-            pushChatHistory({ kind: "text", role: type, text: String(text || ""), createdAt });
+            pushChatHistory({ kind: "text", role: type, text: String(text || ""), createdAt, appendToServer: !!(options && options.appendToServer === true) });
         }
     }
 
@@ -1624,6 +2127,7 @@
         if (!container) {
             return;
         }
+        const normalizedList = Array.isArray(list) ? list.filter(Boolean).map(normalizeRecommendedProductForChat) : [];
         const message = document.createElement("div");
         message.className = "message ai";
         message.dataset.chatKind = "products";
@@ -1634,7 +2138,7 @@
         content.className = "message-content";
         const cards = document.createElement("div");
         cards.className = "rec-card-in-chat";
-        list.forEach((item, index) => {
+        normalizedList.forEach((item, index) => {
             const card = document.createElement("div");
             card.className = "mini-card";
             const img = document.createElement("img");
@@ -1643,7 +2147,7 @@
             title.textContent = item.title || "精选商品";
             const price = document.createElement("div");
             price.className = "price";
-            price.textContent = item.price ? ("¥" + item.price) : "¥";
+            price.textContent = item.price != null ? formatMoney(item.price) : "¥";
             const meta = document.createElement("div");
             meta.className = "mini-meta";
             const specLine = document.createElement("div");
@@ -1682,12 +2186,12 @@
                     await loadHeaderCartBadge(currentUserId);
                     const freshCart = await loadChatCartByUserId(String(currentUserId));
                     if (freshCart) {
-                        renderCartInChat(freshCart);
+                        renderCartInChat(freshCart, { appendToServer: true });
                     }
                 } catch (e) {
                     btn.disabled = false;
                     btn.textContent = oldText;
-                    addMessage("抱歉，操作失败", "ai");
+                    addMessage("抱歉，操作失败", "ai", { appendToServer: true });
                 }
             });
             card.appendChild(img);
@@ -1704,10 +2208,10 @@
         upsertMessageTimeEl(message, createdAt);
         container.appendChild(message);
         container.scrollTop = container.scrollHeight;
-        chatLastProducts = Array.isArray(list) ? list : [];
+        chatLastProducts = normalizedList;
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist) {
-            pushChatHistory({ kind: "products", products: Array.isArray(list) ? list : [], createdAt });
+            pushChatHistory({ kind: "products", products: normalizedList, createdAt, appendToServer: !!(options && options.appendToServer === true) });
         }
     }
 
@@ -2380,7 +2884,13 @@
         const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
         if (!s) {
-            return { tab: "ALL", label: "订单处理中", color: "var(--text-secondary)" };
+            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
+        }
+        if (s.includes("取消") || s.includes("已取消") || s.includes("closed") || s.includes("close") || s.includes("cancel")) {
+            return { tab: "ALL", label: "已取消", color: "#EF4444" };
+        }
+        if ((s.includes("订单") && s.includes("处理中")) || s.includes("processing")) {
+            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
         }
         if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
             return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
@@ -2394,7 +2904,12 @@
         if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
             return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
         }
-        return { tab: "ALL", label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+        const fallbackLabel = s1 || s0 || "已下单";
+        const normalizedFallback = String(fallbackLabel || "").toLowerCase();
+        if ((normalizedFallback.includes("订单") && normalizedFallback.includes("处理中")) || normalizedFallback.includes("processing")) {
+            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
+        }
+        return { tab: "ALL", label: fallbackLabel, color: "var(--text-secondary)" };
     }
 
     function extractOrderItems(order) {
@@ -2724,6 +3239,21 @@
         return { message, content, container };
     }
 
+    function scheduleChatScrollToBottom(container) {
+        const el = container || document.getElementById("chat-messages");
+        if (!el) {
+            return;
+        }
+        const scroll = () => {
+            el.scrollTop = el.scrollHeight;
+        };
+        scroll();
+        requestAnimationFrame(() => {
+            scroll();
+            requestAnimationFrame(scroll);
+        });
+    }
+
     function calcSelectedOrderSummary(selectedItems) {
         const list = Array.isArray(selectedItems) ? selectedItems : [];
         const totalQuantity = list.reduce((sum, it) => sum + (Number(it && it.quantity != null ? it.quantity : 0) || 0), 0);
@@ -2872,6 +3402,348 @@
         } catch (e) {
             return { ok: false, message: "订单确认失败" };
         }
+    }
+
+    async function cancelOrderOnServer(userId, orderCode) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return { ok: false, message: "请先登录" };
+        }
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        const payload = { tradeCode: code };
+        try {
+            const resp = await fetch("/api/order/cancel", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildAuthHeaders()
+                },
+                credentials: "include",
+                body: JSON.stringify(payload)
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "取消订单失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "取消订单失败");
+                return { ok: false, message: msg };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "取消订单失败" };
+        }
+    }
+
+    async function receiveOrderOnServer(userId, orderCode) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return { ok: false, message: "请先登录" };
+        }
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        const payload = { tradeCode: code };
+        try {
+            const resp = await fetch("/api/order/receive", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildAuthHeaders()
+                },
+                credentials: "include",
+                body: JSON.stringify(payload)
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "确认收货失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "确认收货失败");
+                return { ok: false, message: msg };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "确认收货失败" };
+        }
+    }
+
+    async function fetchOrderDetailFromMall(code) {
+        const rawCode = String(code || "").trim();
+        if (!rawCode) {
+            return null;
+        }
+        const path = "/api/order/v1/mobile/trade/getDetail/" + encodeURIComponent(rawCode);
+        try {
+            const resp = await fetch(buildGatewayUrl(path), {
+                method: "GET",
+                headers: {
+                    ...buildAuthHeaders()
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty) {
+                return { ok: false, raw: json, status: resp.status };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, raw: json, status: resp.status };
+            }
+            return { ok: true, data: unwrapData(json), raw: json, status: resp.status };
+        } catch (e) {
+            return { ok: false, raw: null, status: 0 };
+        }
+    }
+
+    function buildOrderDetailActionButtonsHtml(statusTab, orderNo) {
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return "";
+        }
+        const btnStyle = "padding:0.45rem 0.8rem; border-radius:0.75rem; border:1px solid var(--border-color); background:#fff; font-weight:700; cursor:pointer;";
+        const primaryBtnStyle = btnStyle + " border-color: var(--primary-color); color: var(--primary-color);";
+        const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
+
+        const buttons = [];
+        if (statusTab === "WAIT_PAY" || statusTab === "WAIT_DELIVERY") {
+            buttons.push(`<button type="button" data-action="cancel" style="${dangerBtnStyle}">取消订单</button>`);
+        }
+        if (statusTab === "WAIT_RECEIVE") {
+            buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">售后</button>`);
+        }
+        if (statusTab === "FINISHED") {
+            buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">售后</button>`);
+        }
+        if (!buttons.length) {
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">售后</button>`);
+        }
+
+        return `
+            <div style="margin-top:0.85rem; padding-top:0.85rem; border-top:1px solid var(--border-color); display:flex; gap:0.6rem; justify-content:flex-end; flex-wrap:wrap;">
+                ${buttons.join("")}
+            </div>
+        `;
+    }
+
+    function unwrapOrderDetailPayload(payload) {
+        if (!payload || typeof payload !== "object") {
+            return payload;
+        }
+        const d = payload.data && typeof payload.data === "object" ? payload.data : null;
+        if (d) {
+            return unwrapOrderDetailPayload(d);
+        }
+        const order = payload.order && typeof payload.order === "object" ? payload.order : null;
+        const trade = payload.trade && typeof payload.trade === "object" ? payload.trade : null;
+        const root = order || trade;
+        if (!root) {
+            return payload;
+        }
+        const merged = { ...root };
+        const items = payload.items || payload.orderItems || payload.orderItemList || payload.skuList || payload.detailList;
+        if (merged.items == null && Array.isArray(items)) {
+            merged.items = items;
+        }
+        return merged;
+    }
+
+    function renderOrderDetailMessageContent(contentEl, order, options) {
+        if (!contentEl) {
+            return;
+        }
+        const unwrapped = unwrapOrderDetailPayload(order);
+        const o = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const tradeCode = pickFirstString(o, ["tradeCode", "orderCode"]) || "";
+        const orderNo = pickFirstString(o, ["orderNo", "orderSn", "sn", "tradeCode", "orderCode", "code"]) || pickFirstString(o, ["orderId", "id"]) || "—";
+        const orderOpsCode = tradeCode || pickFirstString(o, ["tradeCode", "orderCode", "orderNo", "orderSn", "sn", "code"]) || orderNo;
+        contentEl.dataset.orderNo = String(orderNo || "");
+        contentEl.dataset.orderOpsCode = String(orderOpsCode || "");
+        contentEl.dataset.orderTradeCode = String(tradeCode || "");
+        const createdAt = pickFirstString(o, ["createTime", "createdAt", "createAt", "orderTime"]) || pickFirstNumber(o, ["createTime", "createdAt", "createAt", "orderTime"]);
+        const statusName = pickFirstString(o, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+        const statusCode = pickFirstString(o, ["status", "orderStatus", "state"]);
+        let st = normalizeOrderStatus(statusCode, statusName);
+        const overridden = getChatOrderStatusOverride(orderOpsCode) || getChatOrderStatusOverride(orderNo);
+        if (overridden && !(String(st.label || "").includes("取消"))) {
+            st = overridden;
+        }
+        const totalAmount = pickFirstNumber(o, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(o, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
+        const payType = pickFirstString(o, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
+
+        const items = extractOrderItems(o);
+        const itemsHtml = items.length
+            ? items.map(it => {
+                const title = pickFirstString(it, ["productName", "skuName", "name", "title"]) || "商品";
+                const meta = pickFirstString(it, ["skuSpec", "spec", "model", "attr", "attrs", "spData"]) || "";
+                const cover = pickFirstString(it, ["pic", "image", "img", "cover", "coverUrl", "productPic"]) || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80";
+                const quantity = (() => {
+                    const n = pickFirstNumber(it, ["quantity", "count", "num", "buyNum"]);
+                    if (n != null) {
+                        return String(n);
+                    }
+                    const s = pickFirstString(it, ["quantity", "count", "num", "buyNum"]);
+                    return s || "—";
+                })();
+                const price = pickFirstNumber(it, ["payPrice", "price", "unitPrice"]) ?? pickFirstString(it, ["payPrice", "price", "unitPrice"]);
+                return `
+                    <div style="display:flex; gap:0.75rem; padding:0.75rem 0; border-top:1px solid var(--border-color);">
+                        <img src="${escapeHtml(cover)}" alt="${escapeHtml(title)}" style="width:56px; height:56px; border-radius:0.75rem; object-fit:cover;">
+                        <div style="flex:1; min-width:0;">
+                            <div style="font-weight:800; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(title)}</div>
+                            <div style="margin-top:0.25rem; font-size:0.85rem; color:var(--text-secondary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(meta || "—")}</div>
+                            <div style="margin-top:0.35rem; font-size:0.85rem; color:var(--text-secondary);">数量：${escapeHtml(quantity)}</div>
+                        </div>
+                        <div style="text-align:right; min-width:84px;">
+                            <div style="font-weight:800; color:var(--text-primary);">${escapeHtml(price != null ? formatMoney(price) : "—")}</div>
+                        </div>
+                    </div>
+                `;
+            }).join("")
+            : '<div style="padding: 0.8rem 0; color: var(--text-secondary);">未找到商品明细</div>';
+
+        contentEl.innerHTML = `
+            <div style="display:flex; flex-wrap:wrap; gap:0.75rem; justify-content:space-between; align-items:flex-start;">
+                <div style="min-width:220px;">
+                    <div style="font-size:0.9rem; color:var(--text-secondary);">订单号</div>
+                    <div style="font-size:1.05rem; font-weight:900; color:var(--text-primary); margin-top:0.15rem;">${escapeHtml(orderNo)}</div>
+                    <div style="margin-top:0.45rem; font-size:0.85rem; color:var(--text-secondary);">下单时间：${escapeHtml(formatDateTime(createdAt) || "—")}</div>
+                </div>
+                <div style="text-align:right; min-width:200px;">
+                    <div style="display:inline-flex; align-items:center; gap:0.5rem; font-weight:800; color:${escapeHtml(st.color)};">
+                        <i class="fa-solid fa-circle" style="font-size:0.55rem;"></i>
+                        <span>${escapeHtml(st.label)}</span>
+                    </div>
+                    <div style="margin-top:0.35rem; font-size:0.85rem; color:var(--text-secondary);">${escapeHtml(payType)}</div>
+                    <div style="margin-top:0.2rem; font-size:1.15rem; font-weight:900; color:var(--text-primary);">${escapeHtml(formatMoney(totalAmount))}</div>
+                </div>
+            </div>
+
+            <div style="margin-top:0.85rem;">
+                <div style="font-weight:900; margin-bottom:0.25rem;">商品明细</div>
+                ${itemsHtml}
+            </div>
+
+            ${buildOrderDetailActionButtonsHtml(st.tab, orderNo)}
+        `;
+
+        const opt = options && typeof options === "object" ? options : {};
+        contentEl.querySelectorAll("button[data-action]").forEach(btn => {
+            btn.addEventListener("click", async () => {
+                const action = btn.dataset.action;
+                if (!action) {
+                    return;
+                }
+                if (action === "cancel") {
+                    btn.disabled = true;
+                    btn.textContent = "取消中...";
+                    const r = await cancelOrderOnServer(currentUserId, orderOpsCode);
+                    if (!r || !r.ok) {
+                        addMessage(r && r.message ? String(r.message) : "取消订单失败", "ai", { appendToServer: true });
+                    }
+                    if (r && r.ok) {
+                        setChatOrderStatusOverride(orderOpsCode, { tab: "ALL", label: "已取消", color: "#EF4444" });
+                    }
+                    const latest = await fetchOrderDetailFromMall(orderOpsCode);
+                    renderOrderDetailMessageContent(contentEl, latest && latest.ok ? latest.data : (latest ? latest.raw : null), { persist: false });
+                    return;
+                }
+                if (action === "receive") {
+                    btn.disabled = true;
+                    btn.textContent = "确认中...";
+                    const r = await receiveOrderOnServer(currentUserId, orderOpsCode);
+                    if (!r || !r.ok) {
+                        addMessage(r && r.message ? String(r.message) : "确认收货失败", "ai", { appendToServer: true });
+                    }
+                    const latest = await fetchOrderDetailFromMall(orderOpsCode);
+                    renderOrderDetailMessageContent(contentEl, latest && latest.ok ? latest.data : (latest ? latest.raw : null), { persist: false });
+                    return;
+                }
+                if (action === "review") {
+                    alert("评价功能待接入");
+                    return;
+                }
+                if (action === "afterSale") {
+                    alert("售后功能待接入");
+                }
+            });
+        });
+
+        const shouldPersist = !(opt.persist === false);
+        if (shouldPersist) {
+            const createdAt = opt.createdAt ? String(opt.createdAt) : new Date().toISOString();
+            pushChatHistory({ kind: "order-detail", role: "ai", payload: { order: o }, createdAt });
+        }
+    }
+
+    function isMeaningfulOrderDetailPayload(payload) {
+        const p = unwrapOrderDetailPayload(payload);
+        if (!p || typeof p !== "object") {
+            return false;
+        }
+        const id = pickFirstString(p, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || pickFirstString(p, ["orderId", "id"]);
+        if (id && String(id).trim()) {
+            return true;
+        }
+        const status = pickFirstString(p, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc", "status", "orderStatus", "state"]);
+        if (status && String(status).trim()) {
+            return true;
+        }
+        const items = extractOrderItems(p);
+        return items.length > 0;
+    }
+
+    async function renderOrderDetailInChatByCode(orderCode, options) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return;
+        }
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        const wrap = createOrReuseAiMessageByKind("order-detail", { createdAt });
+        if (!wrap) {
+            return;
+        }
+        wrap.content.innerHTML = "<div style=\"padding:0.75rem; color:var(--text-secondary);\">订单详情加载中...</div>";
+        let result = await fetchOrderDetailFromMall(code);
+        let payload = result && result.ok ? result.data : (result ? result.raw : null);
+        if (!isMeaningfulOrderDetailPayload(payload) && currentUserId != null) {
+            const resolved = await resolveOrderDetailCodeByToken(currentUserId, code);
+            if (resolved && resolved !== code) {
+                result = await fetchOrderDetailFromMall(resolved);
+                payload = result && result.ok ? result.data : (result ? result.raw : null);
+            }
+            if (!isMeaningfulOrderDetailPayload(payload)) {
+                const orders = await fetchOrdersFromMall(currentUserId, "ALL", { pageNo: 1, pageSize: 20 });
+                const matched = findOrderByToken(orders, code);
+                if (matched) {
+                    payload = matched;
+                }
+            }
+        }
+        if (!isMeaningfulOrderDetailPayload(payload)) {
+            wrap.content.innerHTML = "<div style=\"padding:0.75rem; color:var(--text-secondary);\">订单详情加载失败，请先输入“查看订单”确认订单是否创建成功。</div>";
+            scheduleChatScrollToBottom(wrap.container);
+            return;
+        }
+        renderOrderDetailMessageContent(wrap.content, payload, { createdAt, persist: options && options.persist });
+        scheduleChatScrollToBottom(wrap.container);
     }
 
     function renderOrderConfirmationInChat(selectedItems, options) {
@@ -3158,6 +4030,7 @@
             }
             await submitPendingOrderConfirm();
         });
+        scheduleChatScrollToBottom(wrap.container);
     }
 
     function renderOrderListMessageContent(contentEl, orders) {
@@ -3210,7 +4083,7 @@
         searchRow.style.marginBottom = "0.75rem";
         const input = document.createElement("input");
         input.type = "text";
-        input.placeholder = "搜索订单号或商品名";
+        input.placeholder = "搜索订单号/商品名（多个关键字用空格或逗号分隔）";
         input.style.flex = "1";
         input.style.border = "1px solid var(--border-color)";
         input.style.borderRadius = "0.65rem";
@@ -3319,17 +4192,32 @@
                     return st.tab === activeTab;
                 });
             }
-            const q = String(keyword || "").trim().toLowerCase();
-            if (q) {
+            const tokens = String(keyword || "")
+                .trim()
+                .toLowerCase()
+                .split(/[\s,，、;；]+/)
+                .map(t => t.trim())
+                .filter(Boolean);
+            if (tokens.length) {
                 filtered = filtered.filter(o => {
                     const orderNo = pickFirstString(o, ["code", "orderCode", "tradeCode", "orderNo", "orderSn", "sn"]).toLowerCase();
-                    if (orderNo && orderNo.includes(q)) {
-                        return true;
-                    }
+                    const statusRaw = pickFirstString(o, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+                    const statusCode = pickFirstString(o, ["status", "orderStatus", "state"]);
+                    const st = normalizeOrderStatus(statusCode, statusRaw);
+                    const stLabel = (st && st.label ? String(st.label) : "").toLowerCase();
                     const items = extractOrderItems(o);
-                    return items.some(it => {
-                        const name = pickFirstString(it, ["productName", "skuName", "name", "title"]).toLowerCase();
-                        return name && name.includes(q);
+
+                    return tokens.every(q => {
+                        if (orderNo && orderNo.includes(q)) {
+                            return true;
+                        }
+                        if (stLabel && stLabel.includes(q)) {
+                            return true;
+                        }
+                        return items.some(it => {
+                            const name = pickFirstString(it, ["productName", "skuName", "name", "title"]).toLowerCase();
+                            return name && name.includes(q);
+                        });
                     });
                 });
             }
@@ -3482,6 +4370,41 @@
                     }
                     window.location.href = detailUrl;
                 });
+                const canCancel = st && (st.tab === "WAIT_PAY" || st.tab === "WAIT_DELIVERY");
+                if (canCancel) {
+                    const cancelBtn = document.createElement("button");
+                    cancelBtn.type = "button";
+                    cancelBtn.textContent = "取消订单";
+                    cancelBtn.style.border = "1px solid var(--border-color)";
+                    cancelBtn.style.background = "#fff";
+                    cancelBtn.style.color = "var(--text-secondary)";
+                    cancelBtn.style.borderRadius = "0.6rem";
+                    cancelBtn.style.padding = "0.4rem 0.8rem";
+                    cancelBtn.style.cursor = "pointer";
+                    cancelBtn.addEventListener("click", async () => {
+                        const code = rawOrderCode || orderNo;
+                        if (!code || code === "—") {
+                            alert("该订单缺少订单号，无法取消");
+                            return;
+                        }
+                        const ok = window.confirm("确认取消该订单吗？");
+                        if (!ok) {
+                            return;
+                        }
+                        cancelBtn.disabled = true;
+                        cancelBtn.textContent = "取消中...";
+                        const result = await cancelOrderOnServer(currentUserId, code);
+                        if (!result || !result.ok) {
+                            cancelBtn.disabled = false;
+                            cancelBtn.textContent = "取消订单";
+                            alert(result && result.message ? String(result.message) : "取消订单失败");
+                            return;
+                        }
+                        cancelBtn.textContent = "已取消";
+                        await renderOrdersInChatByUserId(currentUserId);
+                    });
+                    footer.appendChild(cancelBtn);
+                }
                 const buyAgainBtn = document.createElement("button");
                 buyAgainBtn.type = "button";
                 buyAgainBtn.textContent = "再买一单";
@@ -3693,7 +4616,7 @@
         const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
         upsertMessageTimeEl(message, createdAt);
         if (shouldPersist) {
-            pushChatHistory({ kind: "cart", cart: cart || null, createdAt });
+            pushChatHistory({ kind: "cart", cart: cart || null, createdAt, appendToServer: !!(options && options.appendToServer === true) });
         }
     }
 
