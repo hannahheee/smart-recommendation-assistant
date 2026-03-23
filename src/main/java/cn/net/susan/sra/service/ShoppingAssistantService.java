@@ -87,6 +87,8 @@ public class ShoppingAssistantService {
                 || s.contains("submitOrderDetailed")
                 || s.contains("queryMyOrdersDetailed")
                 || s.contains("cancelOrderDetailed")
+                || s.contains("receiveOrderDetailed")
+                || s.contains("applyAfterSaleDetailed")
                 || (s.contains("调用") && s.contains("submitOrder"));
     }
 
@@ -289,6 +291,43 @@ public class ShoppingAssistantService {
             return "已为你提交取消订单请求，订单号：" + code + "。你可以在“我的订单”页面刷新查看状态。";
         }
 
+        if (isReceiveOrderIntent(msg)) {
+            String code = extractOrderCodeForCancel(msg);
+            if (code == null || code.isBlank()) {
+                return "请提供要确认收货的订单号，例如：确认收货 202401011234";
+            }
+            ApiResponse<Object> resp = orderTools.receiveOrderDetailed(userId, code);
+            if (resp == null || !resp.isSuccess()) {
+                String errMsg = resp != null ? resp.getMessage() : "确认收货失败";
+                String displayMessage = errMsg != null ? errMsg.trim() : "";
+                if (displayMessage.isEmpty()) {
+                    displayMessage = "确认收货失败";
+                }
+                return displayMessage;
+            }
+            log.info("assistant.order.intent receive_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            return "已为你提交确认收货请求，订单号：" + code + "。你可以在“我的订单”页面刷新查看状态。";
+        }
+
+        if (isAfterSaleIntent(msg)) {
+            String code = extractOrderCodeForCancel(msg);
+            if (code == null || code.isBlank()) {
+                return "请提供要退货/售后的订单号，例如：申请退货 202401011234 原因：不想要了";
+            }
+            String reason = extractAfterSaleReason(msg, code);
+            ApiResponse<Object> resp = orderTools.applyAfterSaleDetailed(userId, code, reason);
+            if (resp == null || !resp.isSuccess()) {
+                String errMsg = resp != null ? resp.getMessage() : "申请退货/售后失败";
+                String displayMessage = errMsg != null ? errMsg.trim() : "";
+                if (displayMessage.isEmpty()) {
+                    displayMessage = "申请退货/售后失败";
+                }
+                return displayMessage;
+            }
+            log.info("assistant.order.intent after_sale_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            return "已为你提交退货/售后申请，订单号：" + code + (reason != null && !reason.isBlank() ? "，原因：" + reason.trim() : "") + "。你可以在“我的订单”页面查看售后进度。";
+        }
+
         if (isQueryOrderIntent(msg)) {
             ApiResponse<Object> resp = orderTools.queryMyOrdersDetailed(userId, 1, 20);
             if (resp == null || !resp.isSuccess()) {
@@ -470,6 +509,31 @@ public class ShoppingAssistantService {
         return s.contains("取消") || s.contains("撤销") || s.contains("关闭");
     }
 
+    private boolean isReceiveOrderIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("订单")) {
+            return false;
+        }
+        if (s.contains("确认收货") || s.contains("收货") || s.contains("签收")) {
+            return true;
+        }
+        return false;
+    }
+
+    private boolean isAfterSaleIntent(String message) {
+        if (message == null || message.isBlank()) {
+            return false;
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (!s.contains("订单")) {
+            return false;
+        }
+        return s.contains("退货") || s.contains("退款") || s.contains("售后") || s.contains("申请售后") || s.contains("申请退货") || s.contains("申请退款");
+    }
+
     private String extractOrderCodeForCancel(String message) {
         if (message == null || message.isBlank()) {
             return "";
@@ -498,6 +562,27 @@ public class ShoppingAssistantService {
             return num.group(1);
         }
         return "";
+    }
+
+    private String extractAfterSaleReason(String message, String orderCode) {
+        if (message == null || message.isBlank()) {
+            return "";
+        }
+        String msg = message.trim();
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (!code.isEmpty()) {
+            msg = msg.replace(code, " ");
+        }
+        msg = msg.replaceAll("[：:]", " ");
+        msg = msg.replaceAll("\\s+", " ").trim();
+        msg = msg.replace("订单", "")
+                .replace("申请", "")
+                .replace("退货", "")
+                .replace("退款", "")
+                .replace("售后", "")
+                .replace("原因", "")
+                .trim();
+        return msg;
     }
 
     private boolean isQueryCartIntent(String message) {

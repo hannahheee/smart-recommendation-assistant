@@ -103,4 +103,28 @@ class ShoppingAssistantOrderActionTest {
         assertTrue(answer.contains("ORDER123"));
         verify(orderTools).cancelOrderDetailed(1L, "ORDER123");
     }
+
+    @Test
+    void handleOrderAction_shouldReceiveOrder_whenUserAsksReceiveWithOrderNo() {
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        when(orderTools.receiveOrderDetailed(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        String answer = service.handleOrderAction(1L, "确认收货 订单 ORDER123");
+
+        assertTrue(answer.contains("确认收货"));
+        assertTrue(answer.contains("ORDER123"));
+        verify(orderTools).receiveOrderDetailed(1L, "ORDER123");
+    }
+
+    @Test
+    void handleOrderAction_shouldApplyAfterSale_whenUserAsksReturnWithOrderNo() {
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "不想要了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        String answer = service.handleOrderAction(1L, "申请退货 订单 ORDER123 原因：不想要了");
+
+        assertTrue(answer.contains("退货"));
+        assertTrue(answer.contains("ORDER123"));
+        verify(orderTools).applyAfterSaleDetailed(1L, "ORDER123", "不想要了");
+    }
 }

@@ -45,20 +45,56 @@ public class OrderController {
 
     @PostMapping("/cancel")
     public ApiResponse<Object> cancel(@Valid @RequestBody OrderOperateDTO req) {
+        Long userId = req != null ? req.getUserId() : null;
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
         String tradeCode = req != null ? req.getTradeCode() : null;
         if (tradeCode == null || tradeCode.isBlank()) {
             return ApiResponse.fail("INVALID_TRADE_CODE", "订单编码不能为空");
         }
-        return orderService.cancelOrder(null, tradeCode);
+        return orderService.cancelOrder(userId, tradeCode);
     }
 
     @PostMapping("/receive")
     public ApiResponse<Object> receive(@Valid @RequestBody OrderOperateDTO req) {
+        Long userId = req != null ? req.getUserId() : null;
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
         String tradeCode = req != null ? req.getTradeCode() : null;
         if (tradeCode == null || tradeCode.isBlank()) {
             return ApiResponse.fail("INVALID_TRADE_CODE", "订单编码不能为空");
         }
-        return orderService.receiveOrder(null, tradeCode);
+        return orderService.receiveOrder(userId, tradeCode);
+    }
+
+    @PostMapping("/afterSale/apply")
+    public ApiResponse<Object> applyAfterSale(@Valid @RequestBody OrderOperateDTO req) {
+        Long userId = req != null ? req.getUserId() : null;
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        if (tradeCode == null || tradeCode.isBlank()) {
+            return ApiResponse.fail("INVALID_TRADE_CODE", "订单编码不能为空");
+        }
+        String reason = req != null ? req.getReason() : null;
+        return orderService.applyAfterSale(userId, tradeCode, reason);
+    }
+
+    @PostMapping("/pay/mockSuccess")
+    public ApiResponse<Object> mockPaySuccess(@Valid @RequestBody OrderOperateDTO req) {
+        Long userId = req != null ? req.getUserId() : null;
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        if (tradeCode == null || tradeCode.isBlank()) {
+            return ApiResponse.fail("INVALID_TRADE_CODE", "订单编码不能为空");
+        }
+        String payChannel = req != null ? req.getPayChannel() : null;
+        return orderService.markOrderPaid(userId, tradeCode, payChannel);
     }
 
     private Long parseLongOrNull(Object raw) {

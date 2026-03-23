@@ -72,4 +72,16 @@ class OrderToolsTest {
         assertTrue(resp.isSuccess());
         verify(orderService).receiveOrder(1L, "ORDER123");
     }
+
+    @Test
+    void applyAfterSaleDetailed_shouldDelegateToService() {
+        CartSelectionService cartSelectionService = new CartSelectionService();
+        OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+        when(orderService.applyAfterSale(1L, "ORDER123", "不想要了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        ApiResponse<Object> resp = orderTools.applyAfterSaleDetailed(1L, "ORDER123", "不想要了");
+
+        assertTrue(resp.isSuccess());
+        verify(orderService).applyAfterSale(1L, "ORDER123", "不想要了");
+    }
 }

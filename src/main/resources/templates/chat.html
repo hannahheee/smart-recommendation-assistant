@@ -452,6 +452,9 @@
             if (empty) {
                 return { sessionId: sid, entries: [] };
             }
+            if (json && ensureAuthOrRedirect(json)) {
+                return null;
+            }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 return null;
             }
@@ -566,6 +569,29 @@
         }
         const code = json.code;
         return code === 0 || code === "0" || code === 200 || code === "200";
+    }
+
+    function isAuthExpiredResponse(json) {
+        if (!json) {
+            return false;
+        }
+        const code = json.code;
+        if (code === 401 || code === "401" || code === 403 || code === "403") {
+            return true;
+        }
+        const msg = json.message || (json.data && json.data.message);
+        if (typeof msg === "string" && msg.includes("登录状态过期")) {
+            return true;
+        }
+        return false;
+    }
+
+    function ensureAuthOrRedirect(json) {
+        if (isAuthExpiredResponse(json)) {
+            window.location.href = "/login";
+            return true;
+        }
+        return false;
     }
 
     function unwrapData(json) {
@@ -766,7 +792,15 @@
                 credentials: "include"
             });
             const { json, empty } = await readJsonOrEmpty(resp);
-            if (!resp.ok || empty || !json || (json.success !== undefined && !isSuccessResponse(json))) {
+            if (!resp.ok || empty || !json) {
+                updateHeaderCartBadge(0);
+                return;
+            }
+            if (ensureAuthOrRedirect(json)) {
+                updateHeaderCartBadge(0);
+                return;
+            }
+            if (json.success !== undefined && !isSuccessResponse(json)) {
                 updateHeaderCartBadge(0);
                 return;
             }
@@ -937,6 +971,9 @@
         if (!resp.ok || empty || !json) {
             throw new Error("CART_ADD_FAILED");
         }
+        if (ensureAuthOrRedirect(json)) {
+            throw new Error("请先登录");
+        }
         if (json.success !== undefined || json.code !== undefined) {
             if (!isSuccessResponse(json)) {
                 throw new Error(String(json.message || "加入购物车失败"));
@@ -1095,6 +1132,41 @@
         chatOrderStatusOverrides.set(code, { status: s, expiresAt: Date.now() + 60_000 });
     }
 
+    const chatPaidOrderStoragePrefix = "sra_chat_paid_order:";
+
+    function markChatPaidOrder(orderCode, payChannel) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return;
+        }
+        const channel = String(payChannel || "").trim();
+        try {
+            localStorage.setItem(chatPaidOrderStoragePrefix + code, JSON.stringify({
+                tradeCode: code,
+                payChannel: channel,
+                paidAt: new Date().toISOString()
+            }));
+        } catch (e) {
+        }
+    }
+
+    function isChatPaidOrder(orderCode) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return false;
+        }
+        try {
+            const raw = localStorage.getItem(chatPaidOrderStoragePrefix + code);
+            if (!raw) {
+                return false;
+            }
+            const parsed = JSON.parse(raw);
+            return parsed && typeof parsed === "object" && String(parsed.tradeCode || "").trim() === code;
+        } catch (e) {
+            return false;
+        }
+    }
+
     function getChatOrderStatusOverride(orderCode) {
         const code = String(orderCode || "").trim();
         if (!code) {
@@ -1146,6 +1218,10 @@
                     })
                 });
                 json = await resp.json();
+                if (json && ensureAuthOrRedirect(json)) {
+                    removeTypingIndicator();
+                    return { ok: false, message: "请先登录" };
+                }
                 if ((!resp.ok || !json.success) && json && json.code === "SESSION_NOT_FOUND") {
                     chatSessionId = null;
                     try {
@@ -1208,6 +1284,9 @@
             return null;
         }
         const data = await resp.json();
+        if (data && ensureAuthOrRedirect(data)) {
+            return null;
+        }
         if (data && data.success && data.data && data.data.sessionId) {
             chatSessionId = data.data.sessionId;
             try {
@@ -1545,6 +1624,51 @@
         return s.includes("取消") || s.includes("撤销") || s.includes("关闭");
     }
 
+    function isOrderReceiveChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (!s.includes("订单")) {
+            return false;
+        }
+        if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
+            return false;
+        }
+        return s.includes("确认收货") || s.includes("收货") || s.includes("签收");
+    }
+
+    function isOrderAfterSaleChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (!s.includes("订单")) {
+            return false;
+        }
+        if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
+            return false;
+        }
+        return s.includes("售后") || s.includes("退货") || s.includes("退款");
+    }
+
+    function isOrderPayChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
+            return false;
+        }
+        if (s === "付款" || s === "去付款" || s === "支付" || s === "去支付" || s === "立即支付") {
+            return true;
+        }
+        if (s.includes("订单") && (s.includes("付款") || s.includes("支付"))) {
+            return true;
+        }
+        return false;
+    }
+
     function isOrderDetailChatIntent(text) {
         const s = normalizeChatTextForIntent(text);
         if (!s) {
@@ -1579,6 +1703,21 @@
         s = s.replace(/(查询|查看|看看|搜索|找|筛选|展示|显示)/g, " ");
         s = s.replace(/(订单列表|我的订单|订单)/g, " ");
         s = s.replace(/\s+/g, " ").trim();
+        return s;
+    }
+
+    function extractAfterSaleReasonFromText(text, orderCode) {
+        let s = String(text || "").trim();
+        if (!s) {
+            return "";
+        }
+        const code = String(orderCode || "").trim();
+        if (code) {
+            s = s.replaceAll(code, " ");
+        }
+        s = s.replace(/[：:]/g, " ");
+        s = s.replace(/\s+/g, " ").trim();
+        s = s.replace(/(订单|申请|退货|退款|售后|原因)/g, " ").replace(/\s+/g, " ").trim();
         return s;
     }
 
@@ -1779,7 +1918,10 @@
         const isDetail = isOrderDetailChatIntent(text);
         const isQuery = isOrderQueryChatIntent(text);
         const isCancel = isOrderCancelChatIntent(text);
-        if (!isDetail && !isQuery && !isCancel) {
+        const isReceive = isOrderReceiveChatIntent(text);
+        const isAfterSale = isOrderAfterSaleChatIntent(text);
+        const isPay = isOrderPayChatIntent(text);
+        if (!isDetail && !isQuery && !isCancel && !isReceive && !isAfterSale && !isPay) {
             return false;
         }
         addMessage(String(text || ""), "user", { appendToServer: true });
@@ -1842,6 +1984,84 @@
             } finally {
                 removeTypingIndicator();
             }
+            return true;
+        }
+        if (isReceive) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
+            if (!code) {
+                addMessage("未找到可确认收货的订单，请先打开订单详情或提供订单号，例如：确认收货 202401011234", "ai", { appendToServer: true });
+                return true;
+            }
+            addTypingIndicator();
+            let result;
+            try {
+                result = await receiveOrderOnServer(currentUserId, code);
+            } finally {
+                removeTypingIndicator();
+            }
+            if (!result || !result.ok) {
+                addMessage(result && result.message ? String(result.message) : "确认收货失败", "ai", { appendToServer: true });
+                return true;
+            }
+            setChatOrderStatusOverride(code, { tab: "FINISHED", label: "已完成", color: "var(--text-secondary)" });
+            addMessage("已为你提交确认收货请求，订单号：" + code + "。", "ai", { appendToServer: true });
+            removeExistingAiMessageByKind("order-list");
+            addTypingIndicator();
+            try {
+                await renderOrderDetailInChatByCode(code, { createdAt: new Date().toISOString() });
+            } finally {
+                removeTypingIndicator();
+            }
+            return true;
+        }
+        if (isAfterSale) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
+            if (!code) {
+                addMessage("未找到可申请售后的订单，请先打开订单详情或提供订单号，例如：申请退货 202401011234 原因：不想要了", "ai", { appendToServer: true });
+                return true;
+            }
+            let reason = extractAfterSaleReasonFromText(text, code);
+            if (!reason) {
+                const r = window.prompt("请输入退货/售后原因（可选）", "");
+                if (r == null) {
+                    return true;
+                }
+                reason = String(r || "").trim();
+            }
+            addTypingIndicator();
+            let result;
+            try {
+                result = await applyAfterSaleOnServer(currentUserId, code, reason);
+            } finally {
+                removeTypingIndicator();
+            }
+            if (!result || !result.ok) {
+                addMessage(result && result.message ? String(result.message) : "申请售后失败", "ai", { appendToServer: true });
+                return true;
+            }
+            addMessage("已为你提交退货/售后申请，订单号：" + code + (reason ? ("，原因：" + reason) : "") + "。", "ai", { appendToServer: true });
+            removeExistingAiMessageByKind("order-list");
+            addTypingIndicator();
+            try {
+                await renderOrderDetailInChatByCode(code, { createdAt: new Date().toISOString() });
+            } finally {
+                removeTypingIndicator();
+            }
+            return true;
+        }
+        if (isPay) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
+            if (!code) {
+                addMessage("未找到可付款的订单，请先打开订单详情或提供订单号，例如：付款 202401011234", "ai", { appendToServer: true });
+                return true;
+            }
+            const back = encodeURIComponent("/chat");
+            const url = "/pay?orderNo=" + encodeURIComponent(code) + "&back=" + back;
+            window.open(url, "_blank");
+            addMessage("已为你打开付款页（新窗口），订单号：" + code + "。", "ai", { appendToServer: true });
             return true;
         }
 
@@ -2886,6 +3106,9 @@
         if (!s) {
             return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
         }
+        if (s.includes("已支付") || s.includes("paid") || s.includes("pay_success")) {
+            return { tab: "WAIT_DELIVERY", label: s1 || "已支付", color: "#3B82F6" };
+        }
         if (s.includes("取消") || s.includes("已取消") || s.includes("closed") || s.includes("close") || s.includes("cancel")) {
             return { tab: "ALL", label: "已取消", color: "#EF4444" };
         }
@@ -3140,6 +3363,9 @@
                     if (empty) {
                         continue;
                     }
+                    if (json && ensureAuthOrRedirect(json)) {
+                        return null;
+                    }
                     if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                         continue;
                     }
@@ -3193,6 +3419,9 @@
                     const { json, empty } = await readJsonOrEmpty(resp);
                     if (empty) {
                         continue;
+                    }
+                    if (json && ensureAuthOrRedirect(json)) {
+                        return [];
                     }
                     if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                         continue;
@@ -3394,6 +3623,9 @@
             if (empty) {
                 return { ok: true, data: null };
             }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, message: "请先登录" };
+            }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 return { ok: false, message: (json && json.message) ? String(json.message) : "订单确认失败" };
             }
@@ -3413,7 +3645,7 @@
         if (!code) {
             return { ok: false, message: "订单号不能为空" };
         }
-        const payload = { tradeCode: code };
+        const payload = { userId: Number(uid), tradeCode: code };
         try {
             const resp = await fetch("/api/order/cancel", {
                 method: "POST",
@@ -3432,6 +3664,9 @@
             }
             if (empty) {
                 return { ok: true, data: null };
+            }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, message: "请先登录" };
             }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 const msg = (json && json.data && json.data.message) ? String(json.data.message)
@@ -3453,7 +3688,7 @@
         if (!code) {
             return { ok: false, message: "订单号不能为空" };
         }
-        const payload = { tradeCode: code };
+        const payload = { userId: Number(uid), tradeCode: code };
         try {
             const resp = await fetch("/api/order/receive", {
                 method: "POST",
@@ -3473,6 +3708,9 @@
             if (empty) {
                 return { ok: true, data: null };
             }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, message: "请先登录" };
+            }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 const msg = (json && json.data && json.data.message) ? String(json.data.message)
                     : ((json && json.message) ? String(json.message) : "确认收货失败");
@@ -3481,6 +3719,49 @@
             return { ok: true, data: unwrapData(json) };
         } catch (e) {
             return { ok: false, message: "确认收货失败" };
+        }
+    }
+
+    async function applyAfterSaleOnServer(userId, orderCode, reason) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return { ok: false, message: "请先登录" };
+        }
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        const payload = { userId: Number(uid), tradeCode: code, reason: String(reason || "").trim() };
+        try {
+            const resp = await fetch("/api/order/afterSale/apply", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildAuthHeaders()
+                },
+                credentials: "include",
+                body: JSON.stringify(payload)
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "申请售后失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, message: "请先登录" };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "申请售后失败");
+                return { ok: false, message: msg };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "申请售后失败" };
         }
     }
 
@@ -3502,6 +3783,9 @@
             if (!resp.ok || empty) {
                 return { ok: false, raw: json, status: resp.status };
             }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, raw: json, status: resp.status };
+            }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 return { ok: false, raw: json, status: resp.status };
             }
@@ -3511,18 +3795,24 @@
         }
     }
 
-    function buildOrderDetailActionButtonsHtml(statusTab, orderNo) {
+    function buildOrderDetailActionButtonsHtml(statusTab, orderNo, options) {
         const code = String(orderNo || "").trim();
         if (!code) {
             return "";
         }
+        const opt = options && typeof options === "object" ? options : {};
+        const canPay = opt.canPay === true;
         const btnStyle = "padding:0.45rem 0.8rem; border-radius:0.75rem; border:1px solid var(--border-color); background:#fff; font-weight:700; cursor:pointer;";
         const primaryBtnStyle = btnStyle + " border-color: var(--primary-color); color: var(--primary-color);";
+        const payBtnStyle = btnStyle + " border-color:#3B82F6; background:#3B82F6; color:#fff;";
         const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
 
         const buttons = [];
         if (statusTab === "WAIT_PAY" || statusTab === "WAIT_DELIVERY") {
             buttons.push(`<button type="button" data-action="cancel" style="${dangerBtnStyle}">取消订单</button>`);
+        }
+        if (canPay) {
+            buttons.push(`<button type="button" data-action="pay" style="${payBtnStyle}">付款</button>`);
         }
         if (statusTab === "WAIT_RECEIVE") {
             buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
@@ -3585,8 +3875,12 @@
         if (overridden && !(String(st.label || "").includes("取消"))) {
             st = overridden;
         }
+        if ((st.tab === "WAIT_PAY" || st.tab === "WAIT_DELIVERY") && isChatPaidOrder(orderOpsCode || orderNo)) {
+            st = { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" };
+        }
         const totalAmount = pickFirstNumber(o, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(o, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
         const payType = pickFirstString(o, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
+        const canPay = st.tab === "WAIT_PAY" || (st.tab === "WAIT_DELIVERY" && String(st.label || "").includes("已下单"));
 
         const items = extractOrderItems(o);
         const itemsHtml = items.length
@@ -3641,7 +3935,7 @@
                 ${itemsHtml}
             </div>
 
-            ${buildOrderDetailActionButtonsHtml(st.tab, orderNo)}
+            ${buildOrderDetailActionButtonsHtml(st.tab, orderNo, { canPay })}
         `;
 
         const opt = options && typeof options === "object" ? options : {};
@@ -3665,6 +3959,12 @@
                     renderOrderDetailMessageContent(contentEl, latest && latest.ok ? latest.data : (latest ? latest.raw : null), { persist: false });
                     return;
                 }
+                if (action === "pay") {
+                    const back = encodeURIComponent("/chat");
+                    const url = "/pay?orderNo=" + encodeURIComponent(orderOpsCode) + "&back=" + back;
+                    window.open(url, "_blank");
+                    return;
+                }
                 if (action === "receive") {
                     btn.disabled = true;
                     btn.textContent = "确认中...";
@@ -3681,7 +3981,21 @@
                     return;
                 }
                 if (action === "afterSale") {
-                    alert("售后功能待接入");
+                    const reason = window.prompt("请输入退货/售后原因（可选）", "");
+                    if (reason == null) {
+                        return;
+                    }
+                    btn.disabled = true;
+                    btn.textContent = "提交中...";
+                    const r = await applyAfterSaleOnServer(currentUserId, orderOpsCode, reason);
+                    if (!r || !r.ok) {
+                        addMessage(r && r.message ? String(r.message) : "申请售后失败", "ai", { appendToServer: true });
+                    } else {
+                        addMessage("已为你提交退货/售后申请，订单号：" + orderOpsCode + "。", "ai", { appendToServer: true });
+                    }
+                    const latest = await fetchOrderDetailFromMall(orderOpsCode);
+                    renderOrderDetailMessageContent(contentEl, latest && latest.ok ? latest.data : (latest ? latest.raw : null), { persist: false });
+                    return;
                 }
             });
         });
@@ -4660,6 +4974,24 @@
         } catch (e) {
         }
         await restoreChatFromHistory();
+        try {
+            const params = new URLSearchParams(window.location.search || "");
+            const paid = params.get("paid");
+            const orderNo = params.get("orderNo") || params.get("code");
+            const channel = params.get("channel");
+            if (paid && orderNo) {
+                markChatPaidOrder(orderNo, channel);
+                setChatOrderStatusOverride(orderNo, { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" });
+                removeExistingAiMessageByKind("order-list");
+                addTypingIndicator();
+                try {
+                    await renderOrderDetailInChatByCode(orderNo, { createdAt: new Date().toISOString() });
+                } finally {
+                    removeTypingIndicator();
+                }
+            }
+        } catch (e) {
+        }
         syncExistingUserMessageAvatars();
         initChatCopyOnDblClick();
         const headerSearchInput = document.getElementById("headerSearchInput");
