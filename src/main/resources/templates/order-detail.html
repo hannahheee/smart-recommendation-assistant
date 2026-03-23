@@ -557,13 +557,18 @@
         try {
             const resp = await fetch("/api/order/cancel", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
                 credentials: "include",
-                body: JSON.stringify({ tradeCode: code })
+                body: JSON.stringify({ userId, tradeCode: code })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
-            if (!resp.ok || empty) {
-                return { ok: false, message: "取消订单失败" };
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                        : ((json && json.message) ? String(json.message) : "取消订单失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
             }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 return { ok: false, message: json.message || "取消订单失败" };
@@ -585,13 +590,18 @@
         try {
             const resp = await fetch("/api/order/receive", {
                 method: "POST",
-                headers: { "Content-Type": "application/json" },
+                headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
                 credentials: "include",
-                body: JSON.stringify({ tradeCode: code })
+                body: JSON.stringify({ userId, tradeCode: code })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
-            if (!resp.ok || empty) {
-                return { ok: false, message: "确认收货失败" };
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                        : ((json && json.message) ? String(json.message) : "确认收货失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
             }
             if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                 return { ok: false, message: json.message || "确认收货失败" };
@@ -599,6 +609,39 @@
             return { ok: true, data: unwrapData(json) };
         } catch (e) {
             return { ok: false, message: "确认收货失败" };
+        }
+    }
+
+    async function applyAfterSaleOnServer(userId, orderNo, reason) {
+        if (userId == null) {
+            return { ok: false, message: "请先登录再操作" };
+        }
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        try {
+            const resp = await fetch("/api/order/afterSale/apply", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
+                credentials: "include",
+                body: JSON.stringify({ userId, tradeCode: code, reason: String(reason || "").trim() })
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                        : ((json && json.message) ? String(json.message) : "申请售后失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: json.message || "申请售后失败" };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "申请售后失败" };
         }
     }
 
@@ -771,7 +814,21 @@
                     return;
                 }
                 if (action === "afterSale") {
-                    alert("售后功能待接入：可在订单服务侧补齐售后接口后再对接");
+                    const reason = window.prompt("请输入退货/售后原因（可选）", "");
+                    if (reason == null) {
+                        return;
+                    }
+                    btn.disabled = true;
+                    btn.textContent = "提交中...";
+                    const r = await applyAfterSaleOnServer(currentUserId, orderOpsCode, reason);
+                    if (!r || !r.ok) {
+                        alert(r && r.message ? r.message : "申请售后失败");
+                    } else {
+                        alert("已为你提交退货/售后申请，订单号：" + orderOpsCode + "。");
+                    }
+                    const result = await fetchOrderDetailFromMall(orderOpsCode);
+                    renderOrderDetail(result && result.ok ? result.data : (result ? result.raw : null));
+                    return;
                 }
             });
         });

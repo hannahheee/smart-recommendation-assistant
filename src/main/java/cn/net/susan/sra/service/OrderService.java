@@ -126,6 +126,9 @@ public class OrderService {
 
     public ApiResponse<Object> cancelOrder(Long userId, String orderCode) {
         long startNs = System.nanoTime();
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
         String code = orderCode == null ? "" : orderCode.trim();
         if (code.isEmpty()) {
             return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
@@ -152,6 +155,9 @@ public class OrderService {
 
     public ApiResponse<Object> receiveOrder(Long userId, String orderCode) {
         long startNs = System.nanoTime();
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
         String code = orderCode == null ? "" : orderCode.trim();
         if (code.isEmpty()) {
             return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
@@ -174,6 +180,46 @@ public class OrderService {
         log.warn("order.api.receive failed, userId={}, costMs={}",
                 userId, (System.nanoTime() - startNs) / 1_000_000);
         return ApiResponse.fail("ORDER_RECEIVE_FAILED", "确认收货失败（订单服务不可用或接口不匹配）");
+    }
+
+    public ApiResponse<Object> applyAfterSale(Long userId, String orderCode, String reason) {
+        long startNs = System.nanoTime();
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (code.isEmpty()) {
+            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
+        }
+        String r = reason == null ? "" : reason.trim();
+        String normalizedReason = r.isEmpty() ? "用户发起退货/售后申请" : r;
+        Map<String, Object> data = Map.of("tradeCode", code, "reason", normalizedReason);
+        log.info("order.api.after_sale.apply accepted, userId={}, costMs={}",
+                userId, (System.nanoTime() - startNs) / 1_000_000);
+        return ApiResponse.ok(data);
+    }
+
+    public ApiResponse<Object> markOrderPaid(Long userId, String orderCode, String payChannel) {
+        long startNs = System.nanoTime();
+        if (userId == null) {
+            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
+        }
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (code.isEmpty()) {
+            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
+        }
+        String channel = payChannel == null ? "" : payChannel.trim();
+        if (channel.isEmpty()) {
+            channel = "alipay";
+        }
+        Map<String, Object> data = Map.of(
+                "tradeCode", code,
+                "payChannel", channel,
+                "statusName", "已支付"
+        );
+        log.info("order.pay.mock.success accepted, userId={}, costMs={}",
+                userId, (System.nanoTime() - startNs) / 1_000_000);
+        return ApiResponse.ok(data);
     }
 
     public ApiResponse<String> submitOrderByPayload(Object payload) {

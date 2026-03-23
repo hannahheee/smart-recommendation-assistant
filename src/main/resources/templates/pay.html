@@ -97,55 +97,40 @@
                     <i class="fa-solid fa-shield-check"></i>
                 </div>
                 <div>
-                    <h2 style="font-size: 1.3rem; margin-bottom: 0.25rem;">订单支付确认</h2>
-                    <p style="font-size: 0.85rem; color: var(--text-secondary);">请确认订单信息后完成支付，平台已开启安全加密通道。</p>
+                    <h2 id="payTitle" style="font-size: 1.3rem; margin-bottom: 0.25rem;">订单支付确认</h2>
+                    <p id="paySubtitle" style="font-size: 0.85rem; color: var(--text-secondary);">请确认订单信息后完成支付，平台已开启安全加密通道。</p>
+                    <div id="payCountdown" style="font-size:0.85rem; color:#F97316; font-weight:600; display:none;"></div>
                 </div>
             </div>
 
-            <div style="padding: 1rem; border-radius: 1rem; background: #F9FAFB; margin-bottom: 1.25rem; display: flex; gap: 1rem;">
-                <img src="https://images.unsplash.com/photo-1505740420928-5e560c06d30e?w=200" style="width: 80px; height: 80px; border-radius: 0.75rem; object-fit: cover;">
-                <div style="flex: 1;">
-                    <div style="font-size: 0.95rem; font-weight: 600; margin-bottom: 0.25rem;">Sony WH-1000XM5 头戴式降噪耳机</div>
-                    <div style="font-size: 0.8rem; color: var(--text-secondary); margin-bottom: 0.35rem;">颜色：银色 / 套餐：官方标配</div>
-                    <div style="font-size: 0.8rem; color: var(--text-secondary);">预计送达：11 月 13 日（周一）</div>
-                </div>
-            </div>
+            <div id="orderItemsSection" style="padding: 1rem; border-radius: 1rem; background: #F9FAFB; margin-bottom: 1.25rem;"></div>
 
             <div style="margin-bottom: 1.25rem;">
-                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);">
-                    <span>商品总额</span>
-                    <span>¥2,399.00</span>
-                </div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);">
-                    <span>运费</span>
-                    <span>¥0.00</span>
-                </div>
-                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);">
-                    <span>优惠券抵扣</span>
-                    <span style="color: #EF4444;">-¥100.00</span>
-                </div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);"><span>商品总额</span><span id="goodsAmount">—</span></div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);"><span>运费</span><span id="freightAmount">—</span></div>
+                <div style="display: flex; justify-content: space-between; margin-bottom: 0.25rem; font-size: 0.9rem; color: var(--text-secondary);"><span>优惠券抵扣</span><span id="couponAmount" style="color: #EF4444;">—</span></div>
                 <div style="border-top: 1px dashed var(--border-color); margin: 0.75rem 0;"></div>
                 <div style="display: flex; justify-content: space-between; align-items: baseline;">
                     <span style="font-size: 0.9rem; color: var(--text-secondary);">实付金额</span>
-                    <span style="font-size: 1.6rem; font-weight: 700; color: #EF4444;">¥2,299.00</span>
+                    <span id="payAmount" style="font-size: 1.6rem; font-weight: 700; color: #EF4444;">—</span>
                 </div>
             </div>
 
-            <div style="margin-bottom: 1.5rem;">
+            <div id="payMethodWrap" style="margin-bottom: 1.5rem;">
                 <div style="font-size: 0.9rem; margin-bottom: 0.5rem;">支付方式</div>
                 <div style="display: flex; gap: 0.75rem;">
-                    <button style="flex: 1; border-radius: 0.75rem; border: 1px solid var(--primary-color); padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: #EEF2FF; cursor: pointer;">
+                    <button type="button" data-pay-channel="alipay" style="flex: 1; border-radius: 0.75rem; border: 1px solid var(--primary-color); padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: #EEF2FF; cursor: pointer;">
                         <i class="fa-brands fa-alipay" style="color:#1677FF;"></i>
                         <span>支付宝</span>
                     </button>
-                    <button style="flex: 1; border-radius: 0.75rem; border: 1px solid #22C55E; padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: #ECFDF3; cursor: pointer;">
+                    <button type="button" data-pay-channel="wechat" style="flex: 1; border-radius: 0.75rem; border: 1px solid #22C55E; padding: 0.75rem 1rem; display: flex; align-items: center; justify-content: center; gap: 0.5rem; background: #ECFDF3; cursor: pointer;">
                         <i class="fa-brands fa-weixin" style="color:#22C55E;"></i>
                         <span>微信支付</span>
                     </button>
                 </div>
             </div>
 
-            <button style="width: 100%; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); color: white; border: none; padding: 0.9rem; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 0.95rem; margin-bottom: 0.75rem;" onclick="handlePay()">
+            <button id="paySubmitBtn" style="width: 100%; background: linear-gradient(135deg, var(--primary-color), #8B5CF6); color: white; border: none; padding: 0.9rem; border-radius: 999px; font-weight: 600; cursor: pointer; font-size: 0.95rem; margin-bottom: 0.75rem;" onclick="handlePay()">
                 立即支付
             </button>
             <div style="text-align: center; font-size: 0.8rem; color: var(--text-secondary);">
@@ -161,6 +146,8 @@
         .replace(/\/+$/, ""));
     const defaultAvatarUrl = "https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?auto=format&fit=crop&w=100&q=80";
     let sidebarUserLoaded = false;
+    let currentUserId = null;
+    let selectedPayChannel = "alipay";
 
     function buildGatewayUrl(path) {
         const p = path.startsWith("/") ? path : ("/" + path);
@@ -203,6 +190,32 @@
         return json;
     }
 
+    function parseTimeToMs(value) {
+        if (value == null) {
+            return NaN;
+        }
+        if (typeof value === "number" && Number.isFinite(value)) {
+            return value > 10_000_000_000 ? value : value * 1000;
+        }
+        if (typeof value === "string" && value.trim()) {
+            const s = value.trim();
+            if (/^\d{10,17}$/.test(s)) {
+                const n = Number(s);
+                return Number.isFinite(n) ? (n > 10_000_000_000 ? n : n * 1000) : NaN;
+            }
+            const ms = Date.parse(s);
+            if (!Number.isNaN(ms)) {
+                return ms;
+            }
+            const s2 = s.replace(" ", "T");
+            const ms2 = Date.parse(s2);
+            if (!Number.isNaN(ms2)) {
+                return ms2;
+            }
+        }
+        return NaN;
+    }
+
     function pickFirstString(obj, keys) {
         if (!obj || typeof obj !== "object") {
             return "";
@@ -214,6 +227,25 @@
             }
         }
         return "";
+    }
+
+    function pickFirstNumber(obj, keys) {
+        if (!obj || typeof obj !== "object") {
+            return null;
+        }
+        for (const k of keys) {
+            const v = obj[k];
+            if (typeof v === "number" && Number.isFinite(v)) {
+                return v;
+            }
+            if (typeof v === "string" && v.trim()) {
+                const n = Number(v.trim());
+                if (Number.isFinite(n)) {
+                    return n;
+                }
+            }
+        }
+        return null;
     }
 
     function pickFirstBoolean(obj, keys) {
@@ -291,16 +323,21 @@
                 if (empty) {
                     continue;
                 }
+                if (json && (json.code === 403 || json.code === "403" || json.code === 401 || json.code === "401" || (json.message && String(json.message).includes("登录状态过期")))) {
+                    window.location.href = "/login";
+                    return null;
+                }
                 if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
                     continue;
                 }
                 const data = unwrapData(json);
+                const userId = pickFirstNumber(data, ["userId", "id", "uid"]);
                 const name = pickFirstString(data, ["nickName", "nickname", "userName", "username", "name", "realName"]);
                 const avatar = pickFirstString(data, ["avatar", "avatarUrl", "headImg", "headImage", "photo", "pic"]);
                 const tag = pickFirstString(data, ["vipName", "levelName", "memberLevelName", "memberLevel", "roleName"]);
                 const isVip = pickFirstBoolean(data, ["isVip", "vip", "vipUser", "memberVip", "vipFlag"]);
-                if (name || avatar || tag || isVip !== null) {
-                    return { name, avatar, tag, isVip };
+                if (userId != null || name || avatar || tag || isVip !== null) {
+                    return { userId, name, avatar, tag, isVip };
                 }
             } catch (e) {
             }
@@ -344,6 +381,7 @@
         applySidebarUserProfile(null);
         const profile = await fetchSidebarUserProfile();
         applySidebarUserProfile(profile);
+        currentUserId = profile && profile.userId != null ? profile.userId : null;
         const container = document.querySelector(".user-profile");
         if (container) {
             container.addEventListener("click", () => {
@@ -352,15 +390,360 @@
                 }
             });
         }
+        return profile;
+    }
+
+    function getQueryParam(name) {
+        const params = new URLSearchParams(window.location.search || "");
+        return params.get(name) || "";
+    }
+
+    function buildUrlWithParams(url, params) {
+        const base = String(url || "");
+        const sep = base.includes("?") ? "&" : "?";
+        const qs = new URLSearchParams(params || {}).toString();
+        return qs ? (base + sep + qs) : base;
+    }
+
+    function applyPayChannelSelection(channel) {
+        const c = String(channel || "").trim().toLowerCase();
+        selectedPayChannel = c === "wechat" ? "wechat" : "alipay";
+        const wrap = document.getElementById("payMethodWrap");
+        if (!wrap) {
+            return;
+        }
+        wrap.querySelectorAll("button[data-pay-channel]").forEach(btn => {
+            const ch = String(btn.dataset.payChannel || "").trim().toLowerCase();
+            const active = ch === selectedPayChannel;
+            if (active && ch === "alipay") {
+                btn.style.borderColor = "var(--primary-color)";
+                btn.style.background = "#EEF2FF";
+            } else if (active && ch === "wechat") {
+                btn.style.borderColor = "#22C55E";
+                btn.style.background = "#ECFDF3";
+            } else {
+                btn.style.borderColor = "var(--border-color)";
+                btn.style.background = "#fff";
+            }
+        });
+    }
+
+    function formatMoney(n) {
+        const num = Number(n);
+        if (!Number.isFinite(num)) {
+            return "—";
+        }
+        return "¥" + num.toFixed(2);
+    }
+
+    function normalizeOrderItems(detail) {
+        const obj = detail && typeof detail === "object" ? detail : {};
+        const candidates = obj.items || obj.itemList || obj.orderItems || obj.orderItemList || obj.orderSkuList || obj.skuList || obj.detailList || obj.details || [];
+        const list = Array.isArray(candidates) ? candidates : [];
+        return list.map(it => {
+            const o = it || {};
+            const title = pickFirstString(o, ["title", "skuName", "productName", "name", "spuName", "goodsName", "subject"]);
+            const image = pickFirstString(o, ["pic", "image", "img", "cover", "coverUrl", "productPic", "picture", "mainPicture", "thumb", "thumbnail"]);
+            const spec = pickFirstString(o, ["spec", "skuSpec", "model", "attr", "attrs", "spData", "specification"]);
+            const quantity = pickFirstNumber(o, ["quantity", "count", "num", "buyCount", "buyNum"]) || 1;
+            const price = pickFirstNumber(o, ["price", "salePrice", "unitPrice", "amount", "payPrice"]) || null;
+            return { title, image, spec, quantity, price };
+        }).filter(x => x && (x.title || x.image));
+    }
+
+    function extractAmounts(detail) {
+        const o = detail || {};
+        const goodsAmount = pickFirstNumber(o, ["goodsAmount", "totalAmount", "productsAmount", "itemsAmount", "orderAmount", "originAmount"]);
+        const freight = pickFirstNumber(o, ["freight", "freightAmount", "shippingFee", "postFee", "expressFee"]) || 0;
+        const coupon = pickFirstNumber(o, ["couponAmount", "discountAmount", "promotionAmount", "preferentialAmount", "deductAmount"]) || 0;
+        const payAmount = pickFirstNumber(o, ["payAmount", "realPayAmount", "actualPayAmount", "amountPayable", "needPayAmount", "shouldPayAmount"]) || goodsAmount;
+        return { goodsAmount, freight, coupon, payAmount };
+    }
+
+    function extractCreatedAtMs(detail) {
+        const o = detail || {};
+        const s = pickFirstString(o, ["createTime", "createdTime", "createAt", "createdAt", "orderTime", "payTime"]);
+        if (s) {
+            const ms = parseTimeToMs(s);
+            if (Number.isFinite(ms)) return ms;
+        }
+        const n = pickFirstNumber(o, ["createTime", "createdTime", "createAt", "createdAt", "orderTime", "payTime"]);
+        if (n != null) {
+            const ms = parseTimeToMs(n);
+            if (Number.isFinite(ms)) return ms;
+        }
+        return NaN;
+    }
+
+    function formatLeft(ms) {
+        const total = Math.max(0, Math.floor(ms / 1000));
+        const mm = String(Math.floor(total / 60)).padStart(2, "0");
+        const ss = String(total % 60).padStart(2, "0");
+        return mm + ":" + ss;
+    }
+
+    function startPayCountdown(createdMs, ttlMinutes) {
+        const el = document.getElementById("payCountdown");
+        const btn = document.getElementById("paySubmitBtn");
+        if (!el) {
+            return;
+        }
+        const ttl = Math.max(1, Number(ttlMinutes) || 30) * 60 * 1000;
+        const expiresAt = createdMs + ttl;
+        function tick() {
+            const now = Date.now();
+            const left = expiresAt - now;
+            if (left <= 0) {
+                el.style.display = "";
+                el.textContent = "支付已超时，请返回订单重新下单";
+                if (btn) {
+                    btn.disabled = true;
+                    btn.textContent = "支付已超时";
+                    btn.style.opacity = "0.7";
+                    btn.style.cursor = "not-allowed";
+                }
+                return;
+            }
+            el.style.display = "";
+            el.textContent = "支付剩余时间：" + formatLeft(left);
+            requestAnimationFrame(() => {
+                setTimeout(tick, 500);
+            });
+        }
+        tick();
+    }
+
+    function buildOrderItemsSection(items) {
+        const list = Array.isArray(items) ? items.filter(Boolean) : [];
+        if (!list.length) {
+            return '<div style="padding: 0.8rem; color: var(--text-secondary);">未找到订单商品明细</div>';
+        }
+        const first = list[0];
+        const restCount = Math.max(0, list.length - 1);
+        const img = first.image ? `<img src="${first.image}" style="width: 80px; height: 80px; border-radius: 0.75rem; object-fit: cover;">` : `<div style="width:80px;height:80px;border-radius:0.75rem;background:#E5E7EB;display:flex;align-items:center;justify-content:center;color:#6B7280;"><i class="fa-regular fa-image"></i></div>`;
+        const specLine = [first.spec, `数量：${first.quantity || 1}`].filter(Boolean).join(" / ");
+        const more = restCount > 0 ? `<div style="margin-top:0.35rem;font-size:0.8rem;color:var(--text-secondary);">等共 ${list.reduce((s, it)=> s + (it.quantity || 1), 0)} 件商品</div>` : "";
+        return `
+            <div style="display:flex; gap:1rem; align-items:center;">
+                ${img}
+                <div style="flex:1;">
+                    <div style="font-size:0.95rem; font-weight:600; margin-bottom:0.25rem;">${first.title || "商品"}</div>
+                    <div style="font-size:0.8rem; color:var(--text-secondary); margin-bottom:0.35rem;">${specLine || "—"}</div>
+                    ${more}
+                </div>
+            </div>
+        `;
+    }
+
+    async function fetchOrderDetailForPay(orderNo) {
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "缺少订单号" };
+        }
+        const path = "/api/order/v1/mobile/trade/getDetail/" + encodeURIComponent(code);
+        try {
+            const resp = await fetch(buildGatewayUrl(path), {
+                method: "GET",
+                headers: { ...buildAuthHeaders() },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok || empty) {
+                return { ok: false, raw: json };
+            }
+            if (json && (json.code === 403 || json.code === "403" || json.code === 401 || json.code === "401" || (json.message && String(json.message).includes("登录状态过期")))) {
+                window.location.href = "/login";
+                return { ok: false, raw: json };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, raw: json };
+            }
+            return { ok: true, data: unwrapData(json), raw: json };
+        } catch (e) {
+            return { ok: false, raw: null };
+        }
+    }
+
+    function renderOrderDetailOnPayPage(detail) {
+        const items = normalizeOrderItems(detail);
+        const amounts = extractAmounts(detail);
+        const section = document.getElementById("orderItemsSection");
+        if (section) {
+            section.innerHTML = buildOrderItemsSection(items);
+        }
+        const goodsEl = document.getElementById("goodsAmount");
+        const freightEl = document.getElementById("freightAmount");
+        const couponEl = document.getElementById("couponAmount");
+        const payEl = document.getElementById("payAmount");
+        if (goodsEl) goodsEl.textContent = formatMoney(amounts.goodsAmount);
+        if (freightEl) freightEl.textContent = formatMoney(amounts.freight || 0);
+        if (couponEl) couponEl.textContent = amounts.coupon != null ? ("-" + formatMoney(Math.abs(amounts.coupon))) : "—";
+        if (payEl) payEl.textContent = formatMoney(amounts.payAmount);
+    }
+
+    async function markOrderPaidOnServer(userId, orderNo, channel) {
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "缺少订单信息" };
+        }
+        const uid = userId != null ? Number(userId) : null;
+        const payChannel = String(channel || "").trim().toLowerCase() || "alipay";
+        const candidates = [
+            "/api/pay/v1/mobile/pay/mockPay"
+        ];
+        const bodies = [
+            { tradeCode: code, payChannel, userId: uid },
+            { orderNo: code, payChannel, userId: uid },
+            { tradeCode: code, channel: payChannel, userId: uid },
+            { orderNo: code, channel: payChannel, userId: uid },
+            { tradeCode: code, payType: payChannel, userId: uid },
+            { orderNo: code, payType: payChannel, userId: uid }
+        ].map(b => {
+            const out = {};
+            Object.keys(b).forEach(k => {
+                const v = b[k];
+                if (v === null || v === undefined) {
+                    return;
+                }
+                if (typeof v === "string" && !v.trim()) {
+                    return;
+                }
+                out[k] = v;
+            });
+            return out;
+        }).filter(b => Object.keys(b).length > 0);
+        try {
+            for (const path of candidates) {
+                for (const body of bodies) {
+                    const resp = await fetch(buildGatewayUrl(path), {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
+                        credentials: "include",
+                        body: JSON.stringify(body)
+                    });
+                    const { json, empty } = await readJsonOrEmpty(resp);
+                    if (json && (json.code === 403 || json.code === "403" || json.code === 401 || json.code === "401" || (json.message && String(json.message).includes("登录状态过期")))) {
+                        window.location.href = "/login";
+                        return { ok: false, message: "请先登录" };
+                    }
+                    if (!resp.ok) {
+                        continue;
+                    }
+                    if (empty) {
+                        return { ok: true, data: null };
+                    }
+                    if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                        continue;
+                    }
+                    return { ok: true, data: unwrapData(json) };
+                }
+            }
+            return { ok: false, message: "模拟支付失败（支付服务不可用或接口不匹配）" };
+        } catch (e) {
+            return { ok: false, message: "模拟支付失败" };
+        }
+    }
+
+    async function handleMockPaySuccess(orderNo, channel, backUrl) {
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            alert("缺少订单号");
+            return;
+        }
+        const okResp = await markOrderPaidOnServer(currentUserId, code, channel);
+        if (!okResp || !okResp.ok) {
+            alert(okResp && okResp.message ? okResp.message : "模拟支付失败");
+            return;
+        }
+        try {
+            localStorage.setItem("sra_chat_paid_order:" + code, JSON.stringify({
+                tradeCode: code,
+                payChannel: String(channel || "").trim(),
+                paidAt: new Date().toISOString()
+            }));
+        } catch (e) {
+        }
+        const back = String(backUrl || "/chat");
+        const target = buildUrlWithParams(back, { paid: "1", orderNo: code, channel: String(channel || "").trim() });
+        try {
+            if (window.opener && !window.opener.closed) {
+                window.opener.location.href = target;
+                window.close();
+                return;
+            }
+        } catch (e) {
+        }
+        window.location.href = target;
+    }
+
+    function renderMockPayView(orderNo, channel, backUrl) {
+        const titleEl = document.getElementById("payTitle");
+        const subEl = document.getElementById("paySubtitle");
+        const methodWrap = document.getElementById("payMethodWrap");
+        const submitBtn = document.getElementById("paySubmitBtn");
+        if (titleEl) {
+            titleEl.textContent = "模拟支付";
+        }
+        if (subEl) {
+            subEl.textContent = "订单号：" + (orderNo || "—") + "，支付方式：" + (channel === "wechat" ? "微信支付" : "支付宝");
+        }
+        if (methodWrap) {
+            methodWrap.style.display = "none";
+        }
+        if (submitBtn) {
+            submitBtn.textContent = "模拟支付成功";
+            submitBtn.style.background = "linear-gradient(135deg, #22C55E, #16A34A)";
+            submitBtn.onclick = () => handleMockPaySuccess(orderNo, channel, backUrl);
+        }
     }
 
     function handlePay() {
-        alert("当前为原型演示，未接入真实支付通道。");
-        window.location.href = "/orders";
+        const orderNo = getQueryParam("orderNo") || getQueryParam("code");
+        const back = getQueryParam("back") || "/chat";
+        if (!orderNo) {
+            alert("缺少订单号");
+            return;
+        }
+        const url = buildUrlWithParams("/pay", { mode: "mock", orderNo, channel: selectedPayChannel, back });
+        window.location.href = url;
     }
 
-    document.addEventListener("DOMContentLoaded", () => {
-        initSidebarUserProfile();
+    document.addEventListener("DOMContentLoaded", async () => {
+        await initSidebarUserProfile();
+        const orderNo = getQueryParam("orderNo") || getQueryParam("code");
+        const mode = (getQueryParam("mode") || "").trim().toLowerCase();
+        const back = getQueryParam("back") || "/chat";
+        const channel = (getQueryParam("channel") || "").trim().toLowerCase() || "alipay";
+        const titleEl = document.getElementById("payTitle");
+        const subEl = document.getElementById("paySubtitle");
+        if (titleEl && orderNo) {
+            titleEl.textContent = "订单支付确认（" + orderNo + "）";
+        }
+        if (subEl && orderNo) {
+            subEl.textContent = "请选择支付方式并完成支付，平台已开启安全加密通道。";
+        }
+        const methodWrap = document.getElementById("payMethodWrap");
+        if (methodWrap) {
+            methodWrap.querySelectorAll("button[data-pay-channel]").forEach(btn => {
+                btn.addEventListener("click", () => {
+                    applyPayChannelSelection(btn.dataset.payChannel);
+                });
+            });
+        }
+        applyPayChannelSelection(channel);
+        if (orderNo) {
+            const detailResp = await fetchOrderDetailForPay(orderNo);
+            if (detailResp && detailResp.ok && detailResp.data) {
+                renderOrderDetailOnPayPage(detailResp.data);
+                const createdMs = extractCreatedAtMs(detailResp.data);
+                if (Number.isFinite(createdMs)) {
+                    startPayCountdown(createdMs, 30);
+                }
+            }
+        }
+        if (mode === "mock") {
+            renderMockPayView(orderNo, channel, back);
+        }
     });
 </script>
 </body>

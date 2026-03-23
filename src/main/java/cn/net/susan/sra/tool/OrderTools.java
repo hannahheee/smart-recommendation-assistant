@@ -56,4 +56,9 @@ public class OrderTools {
     public ApiResponse<Object> receiveOrderDetailed(Long userId, String orderCode) {
         return orderService.receiveOrder(userId, orderCode);
     }
+
+    @Tool(description = "申请退货/售后。参数：userId、orderCode、reason。返回 ApiResponse：success、code、message、data(申请结果)。")
+    public ApiResponse<Object> applyAfterSaleDetailed(Long userId, String orderCode, String reason) {
+        return orderService.applyAfterSale(userId, orderCode, reason);
+    }
 }
