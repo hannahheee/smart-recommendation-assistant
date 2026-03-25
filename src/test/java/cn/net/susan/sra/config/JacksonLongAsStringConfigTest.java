@@ -9,6 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest
+/**
+ * 配置类：JacksonLongAsStringConfigTest
+ */
 class JacksonLongAsStringConfigTest {
 
     @Autowired

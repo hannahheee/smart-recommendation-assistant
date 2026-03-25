@@ -269,6 +269,14 @@
         return { "Authorization": `Bearer ${token}` };
     }
 
+    function buildUserHeaders(userId) {
+        const uid = userId != null ? String(userId).trim() : "";
+        if (!uid) {
+            return { ...buildAuthHeaders() };
+        }
+        return { ...buildAuthHeaders(), "X-User-Id": uid };
+    }
+
     async function fetchSidebarUserProfile() {
         const candidates = [
             "/api/auth/v1/web/user/getUserDetail",
@@ -349,10 +357,10 @@
             return;
         }
         try {
-            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+            const resp = await fetch(`/api/cart`, {
                 method: "GET",
                 headers: {
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(userId)
                 },
                 credentials: "include"
             });
@@ -430,7 +438,7 @@
 
     async function fetchGuessYouLike() {
         try {
-            const response = await fetch(`/api/assistant/recommendations/personalized?userId=${USER_ID}`);
+            const response = await fetch(`/api/assistant/recommendations/personalized`, { headers: buildUserHeaders(USER_ID) });
             if (!response.ok) throw new Error('Network response was not ok');
             const data = await response.json();
             const items = data && data.data && data.success ? data.data.items : data.items;

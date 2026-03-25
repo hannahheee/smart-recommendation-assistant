@@ -8,7 +8,7 @@ import cn.net.susan.sra.domain.CartSelectionRequest;
 import cn.net.susan.sra.domain.CartUpdateQuantityRequest;
 import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.CartService;
-import jakarta.validation.constraints.NotBlank;
+import cn.net.susan.sra.util.UserContextHolder;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import jakarta.validation.Valid;
@@ -16,7 +16,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -30,6 +29,12 @@ public class CartController {
     private final CartService cartService;
     private final CartSelectionService cartSelectionService;
 
+    /**
+     * 构造方法
+     *
+     * @param cartService          购物车服务
+     * @param cartSelectionService 购物车勾选服务
+     */
     public CartController(CartService cartService, CartSelectionService cartSelectionService) {
         this.cartService = cartService;
         this.cartSelectionService = cartSelectionService;
@@ -43,18 +48,18 @@ public class CartController {
      */
     @PostMapping("/add")
     public CartAddResponse addToCart(@Valid @RequestBody CartAddRequest request) {
+        request.setUserId(UserContextHolder.getUserIdString());
         return cartService.addToCart(request);
     }
 
     /**
      * 查询购物车
      *
-     * @param userId 用户ID
      * @return 购物车详情
      */
     @GetMapping
-    public ShoppingCartBuyDTO queryCart(@RequestParam("userId") String userId) {
-        return cartService.queryCart(userId);
+    public ShoppingCartBuyDTO queryCart() {
+        return cartService.queryCart(UserContextHolder.getUserId());
     }
 
     /**
@@ -65,6 +70,7 @@ public class CartController {
      */
     @PostMapping("/updateQuantity")
     public CartAddResponse updateQuantity(@Valid @RequestBody CartUpdateQuantityRequest request) {
+        request.setUserId(UserContextHolder.getUserIdString());
         return cartService.updateQuantity(request);
     }
 
@@ -76,6 +82,7 @@ public class CartController {
      */
     @PostMapping("/deleteItem")
     public CartAddResponse deleteItem(@Valid @RequestBody CartDeleteItemRequest request) {
+        request.setUserId(UserContextHolder.getUserIdString());
         return cartService.deleteItem(request);
     }
 
@@ -83,33 +90,35 @@ public class CartController {
      * 批量删除购物车条目
      * 上游接口要求传入购物车条目ID集合，不支持实体入参
      *
-     * @param ids 购物车条目ID集合（字符串形式，避免前端精度丢失）
+     * @param ids 购物车条目ID集合
      * @return 影响行数
      */
     @PostMapping("/deleteShoppingCart")
-    public int deleteShoppingCart(@RequestBody @NotNull List<String> ids) {
+    public int deleteShoppingCart(@RequestBody @NotNull List<Long> ids) {
         return cartService.deleteShoppingCart(ids);
     }
 
+    /**
+     * 保存当前用户的购物车勾选状态
+     *
+     * userId 从当前请求上下文解析（Authorization/Cookie），不信任客户端透传的用户信息。
+     *
+     * @param request 勾选请求
+     */
     @PostMapping("/selection")
     public void saveSelection(@Valid @RequestBody CartSelectionRequest request) {
-        Long userId = parseLongOrNull(request.getUserId());
-        cartSelectionService.saveSelection(userId, request.getCartItemIds());
+        cartSelectionService.saveSelection(UserContextHolder.getUserId(), request.getCartItemIds());
     }
 
+    /**
+     * 获取当前用户已勾选的购物车条目ID集合
+     *
+     * userId 从当前请求上下文解析（Authorization/Cookie）。
+     *
+     * @return 购物车条目ID集合
+     */
     @GetMapping("/selection")
-    public List<String> getSelection(@RequestParam("userId") @NotBlank String userId) {
-        return cartSelectionService.getSelection(parseLongOrNull(userId));
-    }
-
-    private Long parseLongOrNull(String raw) {
-        if (raw == null || raw.trim().isEmpty()) {
-            return null;
-        }
-        try {
-            return Long.parseLong(raw.trim());
-        } catch (NumberFormatException e) {
-            return null;
-        }
+    public List<String> getSelection() {
+        return cartSelectionService.getSelection(UserContextHolder.getUserId());
     }
 }

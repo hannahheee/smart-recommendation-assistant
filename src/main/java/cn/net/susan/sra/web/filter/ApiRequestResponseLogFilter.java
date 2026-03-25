@@ -17,6 +17,9 @@ import org.springframework.web.util.ContentCachingResponseWrapper;
 
 @Component
 @Slf4j
+/**
+ * Web 过滤器：ApiRequestResponseLogFilter
+ */
 public class ApiRequestResponseLogFilter extends OncePerRequestFilter {
 
     private static final int MAX_LOG_BODY_CHARS = 4096;

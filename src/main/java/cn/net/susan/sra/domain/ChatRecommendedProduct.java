@@ -15,18 +15,38 @@ public class ChatRecommendedProduct {
      */
     private String title;
 
+/**
+ * 获取 ProductId
+ *
+ * @return 返回值
+ */
     public String getProductId() {
         return productId;
     }
 
+/**
+ * 设置 ProductId
+ *
+ * @param productId 参数
+ */
     public void setProductId(String productId) {
         this.productId = productId;
     }
 
+/**
+ * 获取 Title
+ *
+ * @return 返回值
+ */
     public String getTitle() {
         return title;
     }
 
+/**
+ * 设置 Title
+ *
+ * @param title 参数
+ */
     public void setTitle(String title) {
         this.title = title;
     }

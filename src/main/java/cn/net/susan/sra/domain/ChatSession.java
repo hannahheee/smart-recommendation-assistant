@@ -28,34 +28,74 @@ public class ChatSession {
      */
     private List<ChatRecommendedProduct> lastRecommendedProducts;
 
+/**
+ * 获取 SessionId
+ *
+ * @return 返回值
+ */
     public String getSessionId() {
         return sessionId;
     }
 
+/**
+ * 设置 SessionId
+ *
+ * @param sessionId 参数
+ */
     public void setSessionId(String sessionId) {
         this.sessionId = sessionId;
     }
 
+/**
+ * 获取 CreatedAt
+ *
+ * @return 返回值
+ */
     public Instant getCreatedAt() {
         return createdAt;
     }
 
+/**
+ * 设置 CreatedAt
+ *
+ * @param createdAt 参数
+ */
     public void setCreatedAt(Instant createdAt) {
         this.createdAt = createdAt;
     }
 
+/**
+ * 获取 MessageCount
+ *
+ * @return 返回值
+ */
     public int getMessageCount() {
         return messageCount;
     }
 
+/**
+ * 设置 MessageCount
+ *
+ * @param messageCount 参数
+ */
     public void setMessageCount(int messageCount) {
         this.messageCount = messageCount;
     }
 
+/**
+ * 获取 LastRecommendedProducts
+ *
+ * @return 返回值
+ */
     public List<ChatRecommendedProduct> getLastRecommendedProducts() {
         return lastRecommendedProducts;
     }
 
+/**
+ * 设置 LastRecommendedProducts
+ *
+ * @param lastRecommendedProducts 参数
+ */
     public void setLastRecommendedProducts(List<ChatRecommendedProduct> lastRecommendedProducts) {
         this.lastRecommendedProducts = lastRecommendedProducts;
     }

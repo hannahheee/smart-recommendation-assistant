@@ -220,6 +220,14 @@
         return { "Authorization": `Bearer ${token}` };
     }
 
+    function buildUserHeaders(userId) {
+        const uid = userId != null ? String(userId).trim() : "";
+        if (!uid) {
+            return { ...buildAuthHeaders() };
+        }
+        return { ...buildAuthHeaders(), "X-User-Id": uid };
+    }
+
     function pickFirstBoolean(obj, keys) {
         if (!obj || typeof obj !== "object") {
             return null;
@@ -325,10 +333,10 @@
             return;
         }
         try {
-            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+            const resp = await fetch(`/api/cart`, {
                 method: "GET",
                 headers: {
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(userId)
                 },
                 credentials: "include"
             });
@@ -557,9 +565,9 @@
         try {
             const resp = await fetch("/api/order/cancel", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
+                headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
                 credentials: "include",
-                body: JSON.stringify({ userId, tradeCode: code })
+                body: JSON.stringify({ tradeCode: code })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
             if (!resp.ok) {
@@ -590,9 +598,9 @@
         try {
             const resp = await fetch("/api/order/receive", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
+                headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
                 credentials: "include",
-                body: JSON.stringify({ userId, tradeCode: code })
+                body: JSON.stringify({ tradeCode: code })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
             if (!resp.ok) {
@@ -623,9 +631,9 @@
         try {
             const resp = await fetch("/api/order/afterSale/apply", {
                 method: "POST",
-                headers: { "Content-Type": "application/json", ...buildAuthHeaders() },
+                headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
                 credentials: "include",
-                body: JSON.stringify({ userId, tradeCode: code, reason: String(reason || "").trim() })
+                body: JSON.stringify({ tradeCode: code, reason: String(reason || "").trim() })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
             if (!resp.ok) {

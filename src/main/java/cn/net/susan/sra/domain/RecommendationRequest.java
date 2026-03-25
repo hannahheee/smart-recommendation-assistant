@@ -25,26 +25,56 @@ public class RecommendationRequest {
     @NotBlank
     private String query;
 
+/**
+ * 获取 UserId
+ *
+ * @return 返回值
+ */
     public String getUserId() {
         return userId;
     }
 
+/**
+ * 设置 UserId
+ *
+ * @param userId 参数
+ */
     public void setUserId(String userId) {
         this.userId = userId;
     }
 
+/**
+ * 获取 Scene
+ *
+ * @return 返回值
+ */
     public String getScene() {
         return scene;
     }
 
+/**
+ * 设置 Scene
+ *
+ * @param scene 参数
+ */
     public void setScene(String scene) {
         this.scene = scene;
     }
 
+/**
+ * 获取 Query
+ *
+ * @return 返回值
+ */
     public String getQuery() {
         return query;
     }
 
+/**
+ * 设置 Query
+ *
+ * @param query 参数
+ */
     public void setQuery(String query) {
         this.query = query;
     }

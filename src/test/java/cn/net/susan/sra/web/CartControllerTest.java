@@ -6,10 +6,14 @@ import cn.net.susan.sra.client.dto.ShoppingCartProductDTO;
 import cn.net.susan.sra.domain.BusinessException;
 import cn.net.susan.sra.domain.CartAddRequest;
 import cn.net.susan.sra.domain.CartAddResponse;
+import cn.net.susan.sra.domain.UserContext;
 import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.CartService;
+import cn.net.susan.sra.util.UserContextHolder;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -25,6 +29,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = CartController.class)
+/**
+ * Web 控制器：CartControllerTest
+ */
 class CartControllerTest {
 
     @Autowired
@@ -39,6 +46,16 @@ class CartControllerTest {
     @MockBean
     private CartSelectionService cartSelectionService;
 
+    @BeforeEach
+    void setUp() {
+        UserContextHolder.set(UserContext.builder().userId(1L).build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserContextHolder.clear();
+    }
+
     @Test
     void addToCart_shouldReturnOk_whenAddSuccess() throws Exception {
         CartAddResponse resp = new CartAddResponse();
@@ -52,12 +69,26 @@ class CartControllerTest {
         request.setQuantity(1);
 
         mockMvc.perform(post("/api/cart/add")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.added").value(true))
                 .andExpect(jsonPath("$.data.cartQuantityTotal").value(3));
+    }
+
+    @Test
+    void deleteShoppingCart_shouldConvertStringIdsToLongList_whenRequestBodyIsStringArray() throws Exception {
+        Mockito.when(cartService.deleteShoppingCart(Mockito.anyList())).thenReturn(2);
+
+        mockMvc.perform(post("/api/cart/deleteShoppingCart")
+                        .header("X-User-Id", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("[\"10\",\"11\"]"))
+                .andExpect(status().isOk());
+
+        Mockito.verify(cartService).deleteShoppingCart(Mockito.eq(List.of(10L, 11L)));
     }
 
     @Test
@@ -71,6 +102,7 @@ class CartControllerTest {
         request.setQuantity(1);
 
         mockMvc.perform(post("/api/cart/add")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -89,6 +121,7 @@ class CartControllerTest {
         request.setQuantity(1);
 
         mockMvc.perform(post("/api/cart/add")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -105,10 +138,10 @@ class CartControllerTest {
         group.setShoppingCartList(List.of(item));
         ShoppingCartBuyDTO dto = new ShoppingCartBuyDTO();
         dto.setCouponGroupProductWebEntityList(List.of(group));
-        Mockito.when(cartService.queryCart("1")).thenReturn(dto);
+        Mockito.when(cartService.queryCart(1L)).thenReturn(dto);
 
         mockMvc.perform(get("/api/cart")
-                        .queryParam("userId", "1"))
+                        .header("X-User-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data").exists())

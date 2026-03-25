@@ -24,20 +24,38 @@ import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.util.StringUtils;
 
 @Configuration
+/**
+ * 配置类：FeignClientLoggingConfig
+ */
 public class FeignClientLoggingConfig {
 
     private static final String TOKEN_COOKIE_NAME = "SRA_TOKEN";
 
+/**
+ * 执行 feignLogger
+ *
+ * @return 返回值
+ */
     @Bean
     public Logger feignLogger() {
         return new InfoFeignLogger();
     }
 
+/**
+ * 执行 feignLoggerLevel
+ *
+ * @return 返回值
+ */
     @Bean
     public Logger.Level feignLoggerLevel() {
         return Logger.Level.FULL;
     }
 
+/**
+ * 执行 authTokenRelayInterceptor
+ *
+ * @return 返回值
+ */
     @Bean
     public RequestInterceptor authTokenRelayInterceptor() {
         return template -> {

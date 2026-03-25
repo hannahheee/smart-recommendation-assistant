@@ -13,17 +13,35 @@ public class RecommendationResponse {
      */
     private List<ProductRecommendationItem> items;
 
+/**
+ * 执行 RecommendationResponse
+ */
     public RecommendationResponse() {
     }
 
+/**
+ * 执行 RecommendationResponse
+ *
+ * @param items 参数
+ */
     public RecommendationResponse(List<ProductRecommendationItem> items) {
         this.items = items;
     }
 
+/**
+ * 获取 Items
+ *
+ * @return 返回值
+ */
     public List<ProductRecommendationItem> getItems() {
         return items;
     }
 
+/**
+ * 设置 Items
+ *
+ * @param items 参数
+ */
     public void setItems(List<ProductRecommendationItem> items) {
         this.items = items;
     }

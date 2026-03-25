@@ -20,6 +20,15 @@ import java.util.concurrent.ConcurrentMap;
 import org.springframework.dao.DataAccessException;
 import org.springframework.stereotype.Service;
 
+/**
+ * 会话聊天历史 服务层
+ *
+ * 负责持久化会话内的用户输入、AI 回复以及推荐/购物车等结构化信息。
+ * 当数据库不可用时自动降级到本地内存存储，保证对话主流程可用。
+ *
+ * @author 苏三 该项目是知识星球：java突击队 的内部项目
+ * @date 2026-03-24
+ */
 @Service
 public class ChatHistoryService {
 
@@ -33,6 +42,14 @@ public class ChatHistoryService {
         this.repository = repository;
     }
 
+    /**
+     * 判断指定会话是否存在历史记录
+     *
+     * 优先查询数据库；当数据库异常时，降级查询本地内存缓存。
+     *
+     * @param sessionId 会话ID
+     * @return 是否存在历史记录
+     */
     public boolean hasHistory(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return false;
@@ -45,6 +62,15 @@ public class ChatHistoryService {
         }
     }
 
+    /**
+     * 查询会话历史记录
+     *
+     * 返回结果按 createdAt 升序排列，并对相邻重复条目与重复块进行去重。
+     * 当数据库异常时，降级返回本地内存缓存的数据。
+     *
+     * @param sessionId 会话ID
+     * @return 会话历史记录响应
+     */
     public ChatHistoryResponse getHistory(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return new ChatHistoryResponse(sessionId, Collections.emptyList());
@@ -77,6 +103,13 @@ public class ChatHistoryService {
         }
     }
 
+    /**
+     * 追加前端上传的历史快照
+     *
+     * 用于页面刷新/重连等场景将客户端已展示的对话内容回写到服务端存储。
+     *
+     * @param req 客户端历史追加请求
+     */
     public void appendClientSnapshot(ChatHistoryAppendRequest req) {
         if (req == null) {
             return;
@@ -92,6 +125,17 @@ public class ChatHistoryService {
         append(entry);
     }
 
+    /**
+     * 记录一次完整的对话轮次
+     *
+     * 按需写入用户输入与 AI 输出；当响应包含推荐商品或购物车信息时，会以结构化 payload 形式额外写入，
+     * 方便前端回放与后续分析。
+     *
+     * @param sessionId 会话ID
+     * @param userId    用户ID（可为空）
+     * @param userText  用户输入文本（可为空）
+     * @param response  AI 响应（可为空）
+     */
     public void recordChatTurn(String sessionId, Long userId, String userText, SendMessageResponse response) {
         if (sessionId == null || sessionId.isBlank()) {
             return;

@@ -3,7 +3,14 @@ package cn.net.susan.sra.domain;
 import jakarta.validation.constraints.NotBlank;
 import java.time.Instant;
 import java.util.Map;
-
+/**
+ * 聊天历史追加请求
+ *
+ * 用于将客户端侧已展示的对话内容回写到服务端，支持文本与结构化 payload 两种形式。
+ *
+ * @author 苏三 该项目是知识星球：java突击队 的内部项目
+ * @date 2026-03-24
+ */
 public class ChatHistoryAppendRequest {
 
     @NotBlank
@@ -69,4 +76,3 @@ public class ChatHistoryAppendRequest {
         this.createdAt = createdAt;
     }
 }
-

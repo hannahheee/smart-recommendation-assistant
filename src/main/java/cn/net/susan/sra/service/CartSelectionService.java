@@ -6,15 +6,25 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+
 import org.springframework.stereotype.Service;
 
 @Service
+/**
+ * 业务服务：CartSelectionService
+ */
 public class CartSelectionService {
 
     private static final long SELECTION_TTL_MS = 30 * 60 * 1000L;
 
     private final ConcurrentMap<Long, Selection> selections = new ConcurrentHashMap<>();
 
+    /**
+     * 执行 saveSelection
+     *
+     * @param userId      参数
+     * @param cartItemIds 参数
+     */
     public void saveSelection(Long userId, List<String> cartItemIds) {
         if (userId == null) {
             return;
@@ -23,6 +33,12 @@ public class CartSelectionService {
         selections.put(userId, new Selection(ids, System.currentTimeMillis()));
     }
 
+    /**
+     * 获取 Selection
+     *
+     * @param userId 参数
+     * @return 返回值
+     */
     public List<String> getSelection(Long userId) {
         if (userId == null) {
             return List.of();
@@ -38,6 +54,11 @@ public class CartSelectionService {
         return sel.cartItemIds;
     }
 
+    /**
+     * 执行 clearSelection
+     *
+     * @param userId 参数
+     */
     public void clearSelection(Long userId) {
         if (userId == null) {
             return;

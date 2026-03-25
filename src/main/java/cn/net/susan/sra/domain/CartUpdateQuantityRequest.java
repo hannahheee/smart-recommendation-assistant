@@ -12,7 +12,6 @@ public class CartUpdateQuantityRequest {
     /**
      * 用户ID（字符串形式，避免前端精度丢失）
      */
-    @NotBlank
     private String userId;
 
     /**

@@ -14,8 +14,17 @@ import org.springframework.data.redis.serializer.Jackson2JsonRedisSerializer;
 import org.springframework.data.redis.serializer.StringRedisSerializer;
 
 @Configuration
+/**
+ * 配置类：RedisConfig
+ */
 public class RedisConfig {
 
+/**
+ * 执行 redisTemplate
+ *
+ * @param connectionFactory 参数
+ * @return 返回值
+ */
     @Bean
     public RedisTemplate<String, Object> redisTemplate(RedisConnectionFactory connectionFactory) {
         RedisTemplate<String, Object> template = new RedisTemplate<>();

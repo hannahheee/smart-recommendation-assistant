@@ -43,6 +43,13 @@ public class JacksonLongAsStringConfig {
             this.primitive = primitive;
         }
 
+/**
+ * 执行 deserialize
+ *
+ * @param p 参数
+ * @param ctxt 参数
+ * @return 返回值
+ */
         @Override
         public Long deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
             JsonToken token = p.currentToken();

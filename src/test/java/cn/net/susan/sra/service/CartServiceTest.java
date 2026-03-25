@@ -6,6 +6,7 @@ import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
 import cn.net.susan.sra.client.dto.ShoppingCartDTO;
 import cn.net.susan.sra.client.dto.ShoppingCartProductDTO;
 import cn.net.susan.sra.domain.ApiResponse;
+import cn.net.susan.sra.domain.BusinessException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Map;
@@ -17,11 +18,15 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/**
+ * 业务服务：CartServiceTest
+ */
 class CartServiceTest {
 
     @Mock
@@ -158,6 +163,28 @@ class CartServiceTest {
         ApiResponse<Boolean> resp = cartService.deleteCartItemDetailed(1L, 10L);
 
         assertTrue(resp.isSuccess());
+    }
+
+    @Test
+    void deleteShoppingCart_shouldReturnRows_whenClientReturnsNumber() {
+        when(mallShoppingCartClient.deleteShoppingCart(org.mockito.ArgumentMatchers.any())).thenReturn(2);
+        CartService cartService = new CartService(mallShoppingCartClient, new ObjectMapper());
+
+        int rows = cartService.deleteShoppingCart(List.of(10L, 11L));
+
+        assertEquals(2, rows);
+    }
+
+    @Test
+    void deleteShoppingCart_shouldThrowBusinessException_whenClientReturnsFailureWrapper() {
+        when(mallShoppingCartClient.deleteShoppingCart(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(Map.of("success", false, "code", "CART_DELETE_FAILED", "message", "删除失败"));
+        CartService cartService = new CartService(mallShoppingCartClient, new ObjectMapper());
+
+        BusinessException ex = assertThrows(BusinessException.class, () -> cartService.deleteShoppingCart(List.of(10L)));
+
+        assertEquals("CART_DELETE_FAILED", ex.getCode());
+        assertEquals("删除失败", ex.getMessage());
     }
 
     @Test

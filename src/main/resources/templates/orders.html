@@ -261,6 +261,14 @@
         return { "Authorization": `Bearer ${token}` };
     }
 
+    function buildUserHeaders(userId) {
+        const uid = userId != null ? String(userId).trim() : "";
+        if (!uid) {
+            return { ...buildAuthHeaders() };
+        }
+        return { ...buildAuthHeaders(), "X-User-Id": uid };
+    }
+
     async function fetchSidebarUserProfile() {
         const candidates = [
             "/api/auth/v1/web/user/getUserDetail",
@@ -341,10 +349,10 @@
             return;
         }
         try {
-            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+            const resp = await fetch(`/api/cart`, {
                 method: "GET",
                 headers: {
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(userId)
                 },
                 credentials: "include"
             });

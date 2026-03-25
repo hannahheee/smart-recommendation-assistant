@@ -7,6 +7,9 @@ import lombok.Data;
 
 @Data
 @Schema(description = "订单操作请求参数")
+/**
+ * 领域对象：OrderOperateDTO
+ */
 public class OrderOperateDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;

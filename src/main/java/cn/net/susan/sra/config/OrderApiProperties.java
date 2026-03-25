@@ -9,6 +9,9 @@ import org.springframework.context.annotation.Configuration;
 @Data
 @Configuration
 @ConfigurationProperties(prefix = "sra.order")
+/**
+ * 配置类：OrderApiProperties
+ */
 public class OrderApiProperties {
 
     private List<String> createPaths = new ArrayList<>();

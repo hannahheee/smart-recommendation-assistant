@@ -4,6 +4,9 @@ import java.lang.reflect.Method;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+/**
+ * 配置类：FeignClientLoggingConfigTest
+ */
 
 class FeignClientLoggingConfigTest {
 

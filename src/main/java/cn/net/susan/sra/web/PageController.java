@@ -59,6 +59,12 @@ public class PageController {
         return "orders";
     }
 
+    /**
+     * 执行 orderDetail
+     *
+     * @param model 参数
+     * @return 返回值
+     */
     @GetMapping("/orders/detail")
     public String orderDetail(Model model) {
         addGatewayBaseUrl(model);

@@ -14,6 +14,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 @WebMvcTest(controllers = PageController.class)
 @Import(AuthWebMvcConfig.class)
+/**
+ * 配置类：AuthWebMvcConfigTest
+ */
 class AuthWebMvcConfigTest {
 
     @Autowired

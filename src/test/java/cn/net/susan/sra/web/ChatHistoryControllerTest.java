@@ -21,6 +21,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @WebMvcTest(controllers = ChatHistoryController.class)
+/**
+ * Web 控制器：ChatHistoryControllerTest
+ */
 class ChatHistoryControllerTest {
 
     @Autowired
@@ -44,7 +47,9 @@ class ChatHistoryControllerTest {
         Mockito.when(chatHistoryService.getHistory("sid-123"))
                 .thenReturn(new ChatHistoryResponse("sid-123", List.of(e)));
 
-        mockMvc.perform(get("/api/assistant/history").param("sessionId", "sid-123"))
+        mockMvc.perform(get("/api/assistant/history")
+                        .header("X-User-Id", "1")
+                        .param("sessionId", "sid-123"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.sessionId").value("sid-123"))
@@ -63,6 +68,7 @@ class ChatHistoryControllerTest {
         req.setCreatedAt(Instant.parse("2026-03-17T00:00:00Z"));
 
         mockMvc.perform(post("/api/assistant/history/append")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(req)))
                 .andExpect(status().isOk())
@@ -70,4 +76,3 @@ class ChatHistoryControllerTest {
                 .andExpect(jsonPath("$.data.stored").value(true));
     }
 }
-

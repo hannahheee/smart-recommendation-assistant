@@ -1,15 +1,25 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.client.api.MallOrderClient;
+import cn.net.susan.sra.client.dto.MallOrderConfirmRequest;
+import cn.net.susan.sra.client.dto.MallOrderSubmitRequest;
+import cn.net.susan.sra.client.dto.MallTradeCodeRequest;
 import cn.net.susan.sra.domain.ApiResponse;
+import cn.net.susan.sra.domain.BusinessException;
+import cn.net.susan.sra.util.ClientResponseResolver;
+import cn.net.susan.sra.util.AssertUtil;
+import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+/**
+ * 业务服务：OrderService
+ */
 @Service
 @Slf4j
 public class OrderService {
@@ -17,197 +27,188 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final MallOrderClient mallOrderClient;
 
+/**
+ * 执行 OrderService
+ *
+ * @param mallOrderClient 参数
+ * @param objectMapper 参数
+ */
     public OrderService(MallOrderClient mallOrderClient, ObjectMapper objectMapper) {
         this.mallOrderClient = mallOrderClient;
         this.objectMapper = objectMapper;
     }
 
+/**
+ * 执行 submitOrder
+ *
+ * @param userId 参数
+ * @param cartItemIds 参数
+ * @return 返回值
+ */
     public ApiResponse<String> submitOrder(Long userId, List<String> cartItemIds) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         List<String> ids = normalizeIdList(cartItemIds);
-        if (ids.isEmpty()) {
-            return ApiResponse.fail("EMPTY_CART_SELECTION", "未选择要下单的购物车商品");
-        }
+        AssertUtil.notEmpty(ids, HttpStatus.OK, "EMPTY_CART_SELECTION", "未选择要下单的购物车商品");
 
-        List<Map<String, Object>> bodies = List.of(
-                buildConfirmOrderRequest(ids),
-                Map.of("userId", userId, "cartItemIds", ids),
-                Map.of("userId", userId, "shoppingCartIds", ids),
-                Map.of("userId", userId, "ids", ids),
-                Map.of("userId", userId, "cartIds", ids),
-                Map.of("cartItemIds", ids),
-                Map.of("ids", ids)
-        );
-        for (Map<String, Object> body : bodies) {
-            try {
-                Object confirmRaw = mallOrderClient.confirm(body);
-                ApiResponse<Object> confirmResp = toApiResponse(confirmRaw, "ORDER_CONFIRM_FAILED", "订单确认失败", false);
-                if (confirmResp == null || !confirmResp.isSuccess()) {
-                    continue;
-                }
-                Object submitBody = extractSubmitBodyFromConfirmData(confirmResp.getData(), userId, ids);
-                ApiResponse<String> resp = submitOrderByPayload(submitBody);
-                if (resp != null && resp.isSuccess()) {
-                    log.info("order.api.submit success, userId={}, costMs={}",
-                            userId, (System.nanoTime() - startNs) / 1_000_000);
-                    return resp;
-                }
-            } catch (Exception e) {
-                log.debug("order.api.submit attempt failed, userId={}, err={}", userId, e.toString());
-            }
+        try {
+            MallOrderConfirmRequest confirmRequest = buildConfirmOrderRequest(ids);
+            Object confirmRaw = mallOrderClient.confirm(confirmRequest);
+            ApiResponse<Object> confirmResp = toApiResponse(confirmRaw, "ORDER_CONFIRM_FAILED", "订单确认失败", false);
+            boolean confirmOk = confirmResp != null && confirmResp.isSuccess();
+            AssertUtil.isTrue(confirmOk, HttpStatus.OK, "ORDER_CONFIRM_FAILED", "订单确认失败（订单服务不可用或接口不匹配）");
+
+            MallOrderSubmitRequest submitRequest = buildSubmitRequestFromConfirmData(confirmResp.getData(), ids);
+            AssertUtil.notNull(submitRequest, HttpStatus.OK, "ORDER_CONFIRM_FAILED", "订单确认失败（确认数据缺失）");
+            ApiResponse<String> resp = submitOrderToRemote(userId, submitRequest);
+            boolean submitOk = resp != null && resp.isSuccess();
+            AssertUtil.isTrue(submitOk, HttpStatus.OK, "ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试");
+            log.info("order.api.submit success, userId={}", userId);
+            return resp;
+        } catch (BusinessException e) {
+            throw e;
+        } catch (Exception e) {
+            log.debug("order.api.submit failed, userId={}, err={}", userId, e.toString());
+            log.warn("order.api.submit failed, userId={}", userId);
+            AssertUtil.fail(HttpStatus.OK, "ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试");
+            return null;
         }
-        log.warn("order.api.submit failed, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
-        return ApiResponse.fail("ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试");
     }
 
+/**
+ * 执行 confirmOrder
+ *
+ * @param userId 参数
+ * @param cartItemIds 参数
+ * @return 返回值
+ */
     public ApiResponse<Object> confirmOrder(Long userId, List<String> cartItemIds) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         List<String> ids = normalizeIdList(cartItemIds);
-        if (ids.isEmpty()) {
-            return ApiResponse.fail("EMPTY_CART_SELECTION", "未选择要确认的购物车商品");
-        }
-
-        List<Map<String, Object>> bodies = List.of(
-                buildConfirmOrderRequest(ids),
-                Map.of("userId", userId, "cartItemIds", ids),
-                Map.of("userId", userId, "shoppingCartIds", ids),
-                Map.of("userId", userId, "ids", ids),
-                Map.of("userId", userId, "cartIds", ids),
-                Map.of("cartItemIds", ids),
-                Map.of("ids", ids)
+        AssertUtil.notEmpty(ids, HttpStatus.OK, "EMPTY_CART_SELECTION", "未选择要确认的购物车商品");
+        MallOrderConfirmRequest confirmRequest = buildConfirmOrderRequest(ids);
+        return ClientResponseResolver.call(
+                log,
+                "order.api.confirm",
+                userId,
+                () -> mallOrderClient.confirm(confirmRequest),
+                raw -> toApiResponse(raw, "ORDER_CONFIRM_FAILED", "订单确认失败", false),
+                "ORDER_CONFIRM_FAILED",
+                "订单确认失败（订单服务不可用或接口不匹配）"
         );
-        for (Map<String, Object> body : bodies) {
-            try {
-                Object raw = mallOrderClient.confirm(body);
-                ApiResponse<Object> resp = toApiResponse(raw, "ORDER_CONFIRM_FAILED", "订单确认失败", false);
-                if (resp != null && resp.isSuccess()) {
-                    log.info("order.api.confirm success, userId={}, costMs={}",
-                            userId, (System.nanoTime() - startNs) / 1_000_000);
-                    return resp;
-                }
-            } catch (Exception e) {
-                log.debug("order.api.confirm attempt failed, userId={}, err={}", userId, e.toString());
-            }
-        }
-        log.warn("order.api.confirm failed, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
-        return ApiResponse.fail("ORDER_CONFIRM_FAILED", "订单确认失败（订单服务不可用或接口不匹配）");
     }
 
+/**
+ * 查询Orders
+ *
+ * @param userId 参数
+ * @param pageNo 参数
+ * @param pageSize 参数
+ * @return 返回值
+ */
     public ApiResponse<Object> queryOrders(Long userId, Integer pageNo, Integer pageSize) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         int pn = pageNo == null ? 1 : Math.max(pageNo, 1);
         int ps = pageSize == null ? 20 : Math.min(Math.max(pageSize, 1), 100);
-        try {
-            Object raw = mallOrderClient.listOrders(pn, ps);
-            ApiResponse<Object> resp = toApiResponse(raw, "ORDER_QUERY_FAILED", "查询订单失败", true);
-            if (resp != null && resp.isSuccess()) {
-                log.info("order.api.query success, userId={}, costMs={}",
-                        userId, (System.nanoTime() - startNs) / 1_000_000);
-                return resp;
-            }
-        } catch (Exception e) {
-            log.debug("order.api.query failed, userId={}, err={}", userId, e.toString());
-        }
-        log.warn("order.api.query failed, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
-        return ApiResponse.fail("ORDER_QUERY_FAILED", "查询订单失败（订单服务不可用或接口不匹配）");
+        return ClientResponseResolver.call(
+                log,
+                "order.api.query",
+                userId,
+                () -> mallOrderClient.listOrders(pn, ps),
+                raw -> toApiResponse(raw, "ORDER_QUERY_FAILED", "查询订单失败", true),
+                "ORDER_QUERY_FAILED",
+                "查询订单失败（订单服务不可用或接口不匹配）"
+        );
     }
 
+/**
+ * 执行 cancelOrder
+ *
+ * @param userId 参数
+ * @param orderCode 参数
+ * @return 返回值
+ */
     public ApiResponse<Object> cancelOrder(Long userId, String orderCode) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
-        if (code.isEmpty()) {
-            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
-        }
-        try {
-            Object raw = mallOrderClient.cancel(Map.of("tradeCode", code));
-            ApiResponse<Object> resp = toApiResponse(raw, "ORDER_CANCEL_FAILED", "取消订单失败", true);
-            if (resp != null && resp.isSuccess()) {
-                log.info("order.api.cancel success, userId={}, costMs={}",
-                        userId, (System.nanoTime() - startNs) / 1_000_000);
-                return resp;
-            }
-            if (resp != null && resp.getMessage() != null && !resp.getMessage().trim().isEmpty()) {
-                return ApiResponse.fail("ORDER_CANCEL_FAILED", resp.getMessage().trim());
-            }
-        } catch (Exception e) {
-            log.debug("order.api.cancel failed, userId={}, err={}", userId, e.toString());
-        }
-
-        log.warn("order.api.cancel failed, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
-        return ApiResponse.fail("ORDER_CANCEL_FAILED", "取消订单失败（订单服务不可用或接口不匹配）");
+        AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
+        MallTradeCodeRequest payload = new MallTradeCodeRequest();
+        payload.setTradeCode(code);
+        return ClientResponseResolver.call(
+                log,
+                "order.api.cancel",
+                userId,
+                () -> mallOrderClient.cancel(payload),
+                raw -> toApiResponse(raw, "ORDER_CANCEL_FAILED", "取消订单失败", true),
+                resp -> {
+                    String message = resp != null ? resp.getMessage() : null;
+                    String m = message != null ? message.trim() : "";
+                    return m.isEmpty() ? null : ApiResponse.fail("ORDER_CANCEL_FAILED", m);
+                },
+                "ORDER_CANCEL_FAILED",
+                "取消订单失败（订单服务不可用或接口不匹配）"
+        );
     }
 
+/**
+ * 执行 receiveOrder
+ *
+ * @param userId 参数
+ * @param orderCode 参数
+ * @return 返回值
+ */
     public ApiResponse<Object> receiveOrder(Long userId, String orderCode) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
-        if (code.isEmpty()) {
-            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
-        }
-        try {
-            Object raw = mallOrderClient.receive(Map.of("tradeCode", code));
-            ApiResponse<Object> resp = toApiResponse(raw, "ORDER_RECEIVE_FAILED", "确认收货失败", true);
-            if (resp != null && resp.isSuccess()) {
-                log.info("order.api.receive success, userId={}, costMs={}",
-                        userId, (System.nanoTime() - startNs) / 1_000_000);
-                return resp;
-            }
-            if (resp != null && resp.getMessage() != null && !resp.getMessage().trim().isEmpty()) {
-                return ApiResponse.fail("ORDER_RECEIVE_FAILED", resp.getMessage().trim());
-            }
-        } catch (Exception e) {
-            log.debug("order.api.receive failed, userId={}, err={}", userId, e.toString());
-        }
-
-        log.warn("order.api.receive failed, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
-        return ApiResponse.fail("ORDER_RECEIVE_FAILED", "确认收货失败（订单服务不可用或接口不匹配）");
+        AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
+        MallTradeCodeRequest payload = new MallTradeCodeRequest();
+        payload.setTradeCode(code);
+        return ClientResponseResolver.call(
+                log,
+                "order.api.receive",
+                userId,
+                () -> mallOrderClient.receive(payload),
+                raw -> toApiResponse(raw, "ORDER_RECEIVE_FAILED", "确认收货失败", true),
+                resp -> {
+                    String message = resp != null ? resp.getMessage() : null;
+                    String m = message != null ? message.trim() : "";
+                    return m.isEmpty() ? null : ApiResponse.fail("ORDER_RECEIVE_FAILED", m);
+                },
+                "ORDER_RECEIVE_FAILED",
+                "确认收货失败（订单服务不可用或接口不匹配）"
+        );
     }
 
+/**
+ * 执行 applyAfterSale
+ *
+ * @param userId 参数
+ * @param orderCode 参数
+ * @param reason 参数
+ * @return 返回值
+ */
     public ApiResponse<Object> applyAfterSale(Long userId, String orderCode, String reason) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
-        if (code.isEmpty()) {
-            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
-        }
+        AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
         String r = reason == null ? "" : reason.trim();
         String normalizedReason = r.isEmpty() ? "用户发起退货/售后申请" : r;
         Map<String, Object> data = Map.of("tradeCode", code, "reason", normalizedReason);
-        log.info("order.api.after_sale.apply accepted, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("order.api.after_sale.apply accepted, userId={}", userId);
         return ApiResponse.ok(data);
     }
 
+/**
+ * 执行 markOrderPaid
+ *
+ * @param userId 参数
+ * @param orderCode 参数
+ * @param payChannel 参数
+ * @return 返回值
+ */
     public ApiResponse<Object> markOrderPaid(Long userId, String orderCode, String payChannel) {
-        long startNs = System.nanoTime();
-        if (userId == null) {
-            return ApiResponse.fail("INVALID_USER_ID", "用户ID不合法");
-        }
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
-        if (code.isEmpty()) {
-            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
-        }
+        AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
         String channel = payChannel == null ? "" : payChannel.trim();
         if (channel.isEmpty()) {
             channel = "alipay";
@@ -217,189 +218,69 @@ public class OrderService {
                 "payChannel", channel,
                 "statusName", "已支付"
         );
-        log.info("order.pay.mock.success accepted, userId={}, costMs={}",
-                userId, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("order.pay.mock.success accepted, userId={}", userId);
         return ApiResponse.ok(data);
     }
 
-    public ApiResponse<String> submitOrderByPayload(Object payload) {
-        long startNs = System.nanoTime();
-        try {
-            Object normalized = normalizeSubmitPayload(payload);
-            Object raw = mallOrderClient.submit(normalized);
-            ApiResponse<String> resp = toSubmitOrderResponse(raw, "ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试");
-            boolean ok = resp != null && resp.isSuccess();
-            log.info("order.api.submit.payload result, ok={}, code={}, costMs={}",
-                    ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
-            return resp != null ? resp : ApiResponse.fail("ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试");
-        } catch (Exception e) {
-            log.warn("order.api.submit.payload failed, err={}", e.toString());
-            return ApiResponse.fail("ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试");
-        }
-    }
-
-    public ApiResponse<Object> confirmOrderByPayload(Object payload) {
-        long startNs = System.nanoTime();
-        try {
-            Object raw = mallOrderClient.confirm(payload);
-            ApiResponse<Object> resp = toApiResponse(raw, "ORDER_CONFIRM_FAILED", "订单确认失败", false);
-            boolean ok = resp != null && resp.isSuccess();
-            log.info("order.api.confirm.payload result, ok={}, code={}, costMs={}",
-                    ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
-            return resp != null ? resp : ApiResponse.fail("ORDER_CONFIRM_FAILED", "订单确认失败");
-        } catch (Exception e) {
-            log.warn("order.api.confirm.payload failed, err={}", e.toString());
-            return ApiResponse.fail("ORDER_CONFIRM_FAILED", "订单确认失败");
-        }
-    }
-
-    private Object extractSubmitBodyFromConfirmData(Object data, Long userId, List<String> cartItemIds) {
-        if (data == null) {
-            return buildFallbackSubmitOrderRequest(cartItemIds);
-        }
-        Map<String, Object> root = toStringObjectMap(data);
-        if (root == null) {
-            return buildFallbackSubmitOrderRequest(cartItemIds);
-        }
-        Object candidate = firstNonNull(
-                root.get("orderSubmitDTO"),
-                root.get("orderSubmitDto"),
-                root.get("submitDTO"),
-                root.get("submitDto"),
-                root.get("orderSubmit"),
-                root.get("submit")
+    private ApiResponse<String> submitOrderToRemote(Long userId, MallOrderSubmitRequest request) {
+        return ClientResponseResolver.call(
+                log,
+                "order.api.submit",
+                userId,
+                () -> mallOrderClient.submit(request),
+                raw -> toSubmitOrderResponse(raw, "ORDER_SUBMIT_FAILED", "提交订单失败，请稍后重试"),
+                "ORDER_SUBMIT_FAILED",
+                "提交订单失败，请稍后重试"
         );
-        Map<String, Object> candidateMap = candidate != null ? toStringObjectMap(candidate) : null;
-        if (candidateMap != null) {
-            return normalizeSubmitDtoCandidate(candidateMap, root, cartItemIds);
-        }
-        return buildOrderSubmitDtoFromConfirmData(root, cartItemIds);
     }
 
-    private Map<String, Object> buildConfirmOrderRequest(List<String> cartItemIds) {
+    private MallOrderSubmitRequest buildSubmitRequestFromConfirmData(Object confirmData, List<String> cartItemIds) {
+        Map<String, Object> root = toStringObjectMap(confirmData);
+        Map<String, Object> submitDto = root != null ? toStringObjectMap(root.get("orderSubmitDTO")) : null;
+        Map<String, Object> submitBasis = submitDto != null ? submitDto : root;
+
+        MallOrderSubmitRequest req = new MallOrderSubmitRequest();
+        if (submitBasis != null) {
+            String tradeCode = firstNonBlankString(submitBasis, List.of("tradeCode"));
+            if (tradeCode == null) {
+                tradeCode = firstNonBlankString(root, List.of("tradeCode", "token", "confirmToken", "tradeToken"));
+            }
+            req.setTradeCode(tradeCode);
+
+            Long addressId = firstNonNullLong(submitBasis, List.of("deliveryAddressId"));
+            if (addressId == null) {
+                addressId = resolveDeliveryAddressId(root);
+            }
+            req.setDeliveryAddressId(addressId);
+
+            String remark = firstNonBlankString(submitBasis, List.of("remark"));
+            if (remark == null) {
+                remark = firstNonBlankString(root, List.of("remark"));
+            }
+            req.setRemark(remark != null ? remark : "");
+        } else {
+            req.setRemark("");
+        }
+        req.setItems(buildSettlementItemsFromCartIds(cartItemIds, root));
+        return req;
+    }
+
+    private MallOrderConfirmRequest buildConfirmOrderRequest(List<String> cartItemIds) {
         List<String> ids = normalizeIdList(cartItemIds);
-        List<Map<String, Object>> items = new ArrayList<>();
+        List<MallOrderConfirmRequest.Item> items = new ArrayList<>();
         for (String id : ids) {
             Long cartId = parseLong(id);
             if (cartId == null) {
                 continue;
             }
-            items.add(Map.of("shoppingCartId", cartId));
+            MallOrderConfirmRequest.Item item = new MallOrderConfirmRequest.Item();
+            item.setShoppingCartId(cartId);
+            items.add(item);
         }
-        Map<String, Object> body = new LinkedHashMap<>();
-        body.put("items", items);
-        body.put("couponIds", List.of());
-        return body;
-    }
-
-    private Map<String, Object> buildFallbackSubmitOrderRequest(List<String> cartItemIds) {
-        return buildConfirmOrderRequest(cartItemIds);
-    }
-
-    private Object normalizeSubmitPayload(Object payload) {
-        if (payload == null) {
-            return null;
-        }
-        Map<String, Object> map = toStringObjectMap(payload);
-        if (map == null) {
-            return payload;
-        }
-        boolean hasDeliveryAddressId = map.containsKey("deliveryAddressId");
-        boolean hasTradeCode = map.containsKey("tradeCode");
-        boolean hasItems = map.get("items") instanceof List<?>;
-        if (hasDeliveryAddressId && hasTradeCode && hasItems) {
-            return payload;
-        }
-
-        if (looksLikeOrderConfirmData(map)) {
-            List<String> ids = extractCartItemIdsFromPayload(map);
-            return buildOrderSubmitDtoFromConfirmData(map, ids);
-        }
-
-        if (map.containsKey("couponIds") && hasItems) {
-            return normalizeSubmitDtoCandidate(map, map, extractCartItemIdsFromPayload(map));
-        }
-
-        return payload;
-    }
-
-    private boolean looksLikeOrderConfirmData(Map<String, Object> map) {
-        if (map == null || map.isEmpty()) {
-            return false;
-        }
-        if (map.containsKey("defaultAddress") || map.containsKey("addressList")) {
-            return true;
-        }
-        return map.containsKey("totalAmount")
-                || map.containsKey("payAmount")
-                || map.containsKey("couponAmount")
-                || map.containsKey("coupons");
-    }
-
-    private List<String> extractCartItemIdsFromPayload(Map<String, Object> map) {
-        if (map == null) {
-            return List.of();
-        }
-        Object itemsRaw = map.get("items");
-        if (!(itemsRaw instanceof List<?> items)) {
-            return List.of();
-        }
-        List<String> ids = new ArrayList<>();
-        for (Object it : items) {
-            Map<String, Object> itMap = toStringObjectMap(it);
-            if (itMap == null) {
-                continue;
-            }
-            String id = firstNonBlankString(itMap, List.of("shoppingCartId", "id", "cartItemId", "cartId"));
-            if (id != null) {
-                ids.add(id);
-            }
-        }
-        return normalizeIdList(ids);
-    }
-
-    private Map<String, Object> normalizeSubmitDtoCandidate(Map<String, Object> candidate,
-                                                            Map<String, Object> root,
-                                                            List<String> cartItemIds) {
-        Map<String, Object> submit = new LinkedHashMap<>();
-        String tradeCode = firstNonBlankString(candidate, List.of("tradeCode"));
-        if (tradeCode == null) {
-            tradeCode = firstNonBlankString(root, List.of("tradeCode"));
-        }
-        if (tradeCode != null) {
-            submit.put("tradeCode", tradeCode);
-        }
-        Long addressId = firstNonNullLong(candidate, List.of("deliveryAddressId"));
-        if (addressId == null) {
-            addressId = resolveDeliveryAddressId(root);
-        }
-        if (addressId != null) {
-            submit.put("deliveryAddressId", addressId);
-        }
-        String remark = firstNonBlankString(candidate, List.of("remark"));
-        if (remark == null) {
-            remark = firstNonBlankString(root, List.of("remark"));
-        }
-        submit.put("remark", remark != null ? remark : "");
-        List<Map<String, Object>> items = buildSettlementItemsFromCandidate(candidate.get("items"), cartItemIds, root);
-        submit.put("items", items);
-        return submit;
-    }
-
-    private Map<String, Object> buildOrderSubmitDtoFromConfirmData(Map<String, Object> confirmData, List<String> cartItemIds) {
-        Map<String, Object> submit = new LinkedHashMap<>();
-        String tradeCode = firstNonBlankString(confirmData, List.of("tradeCode", "token", "confirmToken", "tradeToken"));
-        if (tradeCode != null) {
-            submit.put("tradeCode", tradeCode);
-        }
-        Long addressId = resolveDeliveryAddressId(confirmData);
-        if (addressId != null) {
-            submit.put("deliveryAddressId", addressId);
-        }
-        String remark = firstNonBlankString(confirmData, List.of("remark"));
-        submit.put("remark", remark != null ? remark : "");
-        submit.put("items", buildSettlementItemsFromCartIds(cartItemIds, confirmData));
-        return submit;
+        MallOrderConfirmRequest req = new MallOrderConfirmRequest();
+        req.setItems(items);
+        req.setCouponIds(List.of());
+        return req;
     }
 
     private Long resolveDeliveryAddressId(Map<String, Object> data) {
@@ -420,49 +301,21 @@ public class OrderService {
         return firstNonNullLong(first, List.of("id", "deliveryAddressId", "addressId"));
     }
 
-    private List<Map<String, Object>> buildSettlementItemsFromCartIds(List<String> cartItemIds, Map<String, Object> confirmData) {
+    private List<MallOrderSubmitRequest.Item> buildSettlementItemsFromCartIds(List<String> cartItemIds, Map<String, Object> confirmData) {
         List<String> ids = normalizeIdList(cartItemIds);
-        List<Map<String, Object>> items = new ArrayList<>();
+        List<MallOrderSubmitRequest.Item> items = new ArrayList<>();
         for (String id : ids) {
             Long cartId = parseLong(id);
             if (cartId == null) {
                 continue;
             }
-            LinkedHashMap<String, Object> it = new LinkedHashMap<>();
-            it.put("shoppingCartId", cartId);
             Long couponId = resolveCouponIdForCart(confirmData, cartId);
-            it.put("couponId", couponId);
+            MallOrderSubmitRequest.Item it = new MallOrderSubmitRequest.Item();
+            it.setShoppingCartId(cartId);
+            it.setCouponId(couponId);
             items.add(it);
         }
         return items;
-    }
-
-    private List<Map<String, Object>> buildSettlementItemsFromCandidate(Object itemsRaw, List<String> cartItemIds, Map<String, Object> root) {
-        if (itemsRaw instanceof List<?> list && !list.isEmpty()) {
-            List<Map<String, Object>> items = new ArrayList<>();
-            for (Object o : list) {
-                Map<String, Object> m = toStringObjectMap(o);
-                if (m == null) {
-                    continue;
-                }
-                Long cartId = firstNonNullLong(m, List.of("shoppingCartId", "id", "cartItemId", "cartId"));
-                if (cartId == null) {
-                    continue;
-                }
-                LinkedHashMap<String, Object> it = new LinkedHashMap<>();
-                it.put("shoppingCartId", cartId);
-                Long couponId = firstNonNullLong(m, List.of("couponId"));
-                if (couponId == null) {
-                    couponId = resolveCouponIdForCart(root, cartId);
-                }
-                it.put("couponId", couponId);
-                items.add(it);
-            }
-            if (!items.isEmpty()) {
-                return items;
-            }
-        }
-        return buildSettlementItemsFromCartIds(cartItemIds, root);
     }
 
     private Long resolveCouponIdForCart(Map<String, Object> root, Long cartId) {
@@ -534,30 +387,19 @@ public class OrderService {
         if (o == null) {
             return null;
         }
+        TypeReference<Map<String, Object>> typeRef = new TypeReference<>() {};
         if (o instanceof Map<?, ?>) {
             try {
-                return objectMapper.convertValue(o, Map.class);
+                return objectMapper.convertValue(o, typeRef);
             } catch (Exception e) {
                 return null;
             }
         }
         try {
-            return objectMapper.convertValue(o, Map.class);
+            return objectMapper.convertValue(o, typeRef);
         } catch (Exception e) {
             return null;
         }
-    }
-
-    private Object firstNonNull(Object... values) {
-        if (values == null) {
-            return null;
-        }
-        for (Object v : values) {
-            if (v != null) {
-                return v;
-            }
-        }
-        return null;
     }
 
     private Long parseLong(String s) {
@@ -576,171 +418,11 @@ public class OrderService {
     }
 
     private ApiResponse<String> toSubmitOrderResponse(Object raw, String defaultCode, String defaultMessage) {
-        ApiResponse<Object> base = toApiResponse(raw, defaultCode, defaultMessage, false);
-        if (base == null || !base.isSuccess()) {
-            if (base != null && isServerErrorCode(base.getCode())) {
-                return ApiResponse.fail(defaultCode, defaultMessage);
-            }
-            return base != null ? ApiResponse.fail(base.getCode(), base.getMessage()) : ApiResponse.fail(defaultCode, defaultMessage);
-        }
-        Object data = base.getData();
-        if (data == null) {
-            return ApiResponse.ok(null);
-        }
-        if (data instanceof Map<?, ?> map) {
-            String id = extractFirstString(map, List.of("orderNo", "orderSn", "sn", "orderId", "id"));
-            return ApiResponse.ok(id);
-        }
-        if (data instanceof String s) {
-            return ApiResponse.ok(s);
-        }
-        try {
-            Map<?, ?> map = objectMapper.convertValue(data, Map.class);
-            String id = extractFirstString(map, List.of("orderNo", "orderSn", "sn", "orderId", "id"));
-            return ApiResponse.ok(id);
-        } catch (Exception e) {
-            return ApiResponse.ok(String.valueOf(data));
-        }
+        return ClientResponseResolver.orderSubmit(raw, objectMapper, defaultCode, defaultMessage);
     }
 
     private ApiResponse<Object> toApiResponse(Object raw, String defaultCode, String defaultMessage, boolean treatEmptyAsSuccess) {
-        if (raw == null) {
-            return treatEmptyAsSuccess ? ApiResponse.ok(null) : ApiResponse.fail(defaultCode, defaultMessage + "（空响应）");
-        }
-        if (raw instanceof Map<?, ?> map) {
-            Boolean success = coerceBoolean(map.get("success"));
-            String codeRaw = extractString(map, "code");
-            Integer codeNum = parseHttpLikeCode(codeRaw, map.get("code"));
-            if (codeNum != null && codeNum >= 400) {
-                String message = extractString(map, "message");
-                String c = codeRaw != null ? codeRaw : String.valueOf(codeNum);
-                return ApiResponse.fail(c, message != null ? message : defaultMessage);
-            }
-            if (Boolean.FALSE.equals(success)) {
-                String code = extractString(map, "code");
-                String message = extractString(map, "message");
-                return ApiResponse.fail(code != null ? code : defaultCode, message != null ? message : defaultMessage);
-            }
-            Object data = unwrap(map);
-            return ApiResponse.ok(data);
-        }
-        if (raw instanceof Boolean b) {
-            if (Boolean.TRUE.equals(b)) {
-                return ApiResponse.ok(true);
-            }
-            return ApiResponse.fail(defaultCode, defaultMessage);
-        }
-        if (raw instanceof Number n) {
-            return n.intValue() >= 0 ? ApiResponse.ok(n) : ApiResponse.fail(defaultCode, defaultMessage);
-        }
-        try {
-            Map<?, ?> map = objectMapper.convertValue(raw, Map.class);
-            return toApiResponse(map, defaultCode, defaultMessage, treatEmptyAsSuccess);
-        } catch (Exception e) {
-            return ApiResponse.ok(raw);
-        }
-    }
-
-    private boolean isServerErrorCode(String code) {
-        Integer n = parseHttpLikeCode(code, code);
-        return n != null && n >= 500;
-    }
-
-    private Integer parseHttpLikeCode(Object codeRaw, Object fallbackRaw) {
-        if (codeRaw instanceof Number n) {
-            return n.intValue();
-        }
-        String s = codeRaw != null ? String.valueOf(codeRaw).trim() : null;
-        if (s == null || s.isEmpty()) {
-            s = fallbackRaw != null ? String.valueOf(fallbackRaw).trim() : null;
-        }
-        if (s == null || s.isEmpty()) {
-            return null;
-        }
-        if ("OK".equalsIgnoreCase(s) || "SUCCESS".equalsIgnoreCase(s)) {
-            return 200;
-        }
-        int sign = 1;
-        String v = s;
-        if (v.startsWith("+")) {
-            v = v.substring(1);
-        } else if (v.startsWith("-")) {
-            sign = -1;
-            v = v.substring(1);
-        }
-        if (v.isEmpty() || !v.chars().allMatch(Character::isDigit)) {
-            return null;
-        }
-        try {
-            return Integer.parseInt(v) * sign;
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
-    private Object unwrap(Map<?, ?> map) {
-        if (map == null) {
-            return null;
-        }
-        if (map.containsKey("data")) {
-            return map.get("data");
-        }
-        if (map.containsKey("result")) {
-            return map.get("result");
-        }
-        return map;
-    }
-
-    private String extractFirstString(Map<?, ?> map, List<String> keys) {
-        if (map == null || keys == null) {
-            return null;
-        }
-        for (String k : keys) {
-            String v = extractString(map, k);
-            if (v != null) {
-                return v;
-            }
-        }
-        return null;
-    }
-
-    private String extractString(Map<?, ?> map, String key) {
-        if (map == null || key == null) {
-            return null;
-        }
-        Object v = map.get(key);
-        if (v == null) {
-            return null;
-        }
-        String s = v.toString().trim();
-        return s.isEmpty() ? null : s;
-    }
-
-    private Boolean coerceBoolean(Object data) {
-        if (data instanceof Boolean b) {
-            return b;
-        }
-        if (data instanceof Number n) {
-            return n.intValue() != 0;
-        }
-        if (data instanceof String s) {
-            String v = s.trim().toLowerCase();
-            if (v.isEmpty()) {
-                return null;
-            }
-            if ("true".equals(v) || "1".equals(v) || "yes".equals(v) || "y".equals(v)) {
-                return true;
-            }
-            if ("false".equals(v) || "0".equals(v) || "no".equals(v) || "n".equals(v)) {
-                return false;
-            }
-            return null;
-        }
-        try {
-            return objectMapper.convertValue(data, Boolean.class);
-        } catch (Exception e) {
-            return null;
-        }
+        return ClientResponseResolver.generic(raw, objectMapper, defaultCode, defaultMessage, treatEmptyAsSuccess);
     }
 
     private List<String> normalizeIdList(List<String> idRaws) {

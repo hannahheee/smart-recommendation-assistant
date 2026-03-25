@@ -28,42 +28,91 @@ public class SendMessageResponse {
      */
     private ShoppingCartBuyDTO cart;
 
+/**
+ * 执行 SendMessageResponse
+ */
     public SendMessageResponse() {
     }
 
+/**
+ * 执行 SendMessageResponse
+ *
+ * @param answer 参数
+ * @param suggestions 参数
+ */
     public SendMessageResponse(String answer, List<String> suggestions) {
         this.answer = answer;
         this.suggestions = suggestions;
     }
 
+/**
+ * 获取 Answer
+ *
+ * @return 返回值
+ */
     public String getAnswer() {
         return answer;
     }
 
+/**
+ * 设置 Answer
+ *
+ * @param answer 参数
+ */
     public void setAnswer(String answer) {
         this.answer = answer;
     }
 
+/**
+ * 获取 Suggestions
+ *
+ * @return 返回值
+ */
     public List<String> getSuggestions() {
         return suggestions;
     }
 
+/**
+ * 设置 Suggestions
+ *
+ * @param suggestions 参数
+ */
     public void setSuggestions(List<String> suggestions) {
         this.suggestions = suggestions;
     }
 
+/**
+ * 获取 Products
+ *
+ * @return 返回值
+ */
     public List<ProductRecommendationItem> getProducts() {
         return products;
     }
 
+/**
+ * 设置 Products
+ *
+ * @param products 参数
+ */
     public void setProducts(List<ProductRecommendationItem> products) {
         this.products = products;
     }
 
+/**
+ * 获取 Cart
+ *
+ * @return 返回值
+ */
     public ShoppingCartBuyDTO getCart() {
         return cart;
     }
 
+/**
+ * 设置 Cart
+ *
+ * @param cart 参数
+ */
     public void setCart(ShoppingCartBuyDTO cart) {
         this.cart = cart;
     }

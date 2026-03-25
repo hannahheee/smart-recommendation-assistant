@@ -1,14 +1,17 @@
 package cn.net.susan.sra.handler;
 
 import cn.net.susan.sra.domain.BusinessException;
+import cn.net.susan.sra.util.AssertUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.lang.reflect.Type;
 import java.util.Set;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.core.MethodParameter;
@@ -16,7 +19,6 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.HttpMessageConverter;
-import org.springframework.http.server.ServletServerHttpRequest;
 import org.springframework.stereotype.Component;
 import org.springframework.web.bind.annotation.ControllerAdvice;
 import org.springframework.web.servlet.mvc.method.annotation.RequestBodyAdviceAdapter;
@@ -36,11 +38,28 @@ public class IdTypeEnforceRequestBodyAdvice extends RequestBodyAdviceAdapter {
 
     private final ObjectMapper objectMapper;
 
+    /**
+     * 执行 supports
+     *
+     * @param methodParameter 参数
+     * @param targetType      参数
+     * @param converterType   参数
+     * @return 返回值
+     */
     @Override
     public boolean supports(MethodParameter methodParameter, Type targetType, Class<? extends HttpMessageConverter<?>> converterType) {
         return true;
     }
 
+    /**
+     * 执行 beforeBodyRead
+     *
+     * @param inputMessage  参数
+     * @param parameter     参数
+     * @param targetType    参数
+     * @param converterType 参数
+     * @return 返回值
+     */
     @Override
     public HttpInputMessage beforeBodyRead(HttpInputMessage inputMessage, MethodParameter parameter, Type targetType,
                                            Class<? extends HttpMessageConverter<?>> converterType) throws IOException {
@@ -54,10 +73,9 @@ public class IdTypeEnforceRequestBodyAdvice extends RequestBodyAdviceAdapter {
         }
         try {
             JsonNode root = objectMapper.readTree(body);
-            if (containsNumericId(root)) {
-                log.warn("request.id_type_invalid body={}", abbreviate(body, 512));
-                throw new BusinessException(HttpStatus.BAD_REQUEST, "INVALID_ID_TYPE", "ID字段必须以字符串形式传递，例如：\"1857355981847568400\"");
-            }
+            boolean ok = !containsNumericId(root);
+            // ID 字段若以 number 传递会有精度丢失风险，这里统一拦截并抛出业务异常
+            AssertUtil.isTrue(ok, HttpStatus.BAD_REQUEST, "INVALID_ID_TYPE", "ID字段必须以字符串形式传递，例如：\"1857355981847568400\"");
         } catch (BusinessException be) {
             throw be;
         } catch (Exception e) {
@@ -107,11 +125,21 @@ public class IdTypeEnforceRequestBodyAdvice extends RequestBodyAdviceAdapter {
     private HttpInputMessage wrap(String body, HttpHeaders headers) {
         byte[] bytes = body == null ? new byte[0] : body.getBytes(StandardCharsets.UTF_8);
         return new HttpInputMessage() {
+            /**
+             * 获取 Body
+             *
+             * @return 返回值
+             */
             @Override
             public InputStream getBody() {
                 return new ByteArrayInputStream(bytes);
             }
 
+            /**
+             * 获取 Headers
+             *
+             * @return 返回值
+             */
             @Override
             public HttpHeaders getHeaders() {
                 return headers;

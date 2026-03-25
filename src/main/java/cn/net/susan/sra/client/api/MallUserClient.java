@@ -3,6 +3,7 @@ package cn.net.susan.sra.client.api;
 import cn.net.susan.sra.client.dto.UserBrowsingHistoryDTO;
 import cn.net.susan.sra.client.dto.UserCollectionDTO;
 import cn.net.susan.sra.client.dto.ResponsePageEntity;
+import java.util.Map;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -12,6 +13,9 @@ import org.springframework.web.bind.annotation.RequestParam;
  */
 @FeignClient(name = "mall-user-api", contextId = "userFeignClient")
 public interface MallUserClient {
+
+    @GetMapping("/v1/user/profile")
+    Map<String, Object> getProfile(@RequestParam("userId") Long userId);
 
     /**
      * 分页查询用户浏览记录

@@ -295,6 +295,14 @@
         return { "Authorization": `Bearer ${token}` };
     }
 
+    function buildUserHeaders(userId) {
+        const uid = userId != null ? String(userId).trim() : "";
+        if (!uid) {
+            return { ...buildAuthHeaders() };
+        }
+        return { ...buildAuthHeaders(), "X-User-Id": uid };
+    }
+
     async function fetchSidebarUserProfile() {
         const candidates = [
             "/api/auth/v1/web/user/getUserDetail",
@@ -555,10 +563,10 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
-            body: JSON.stringify({ userId, cartItemIds })
+            body: JSON.stringify({ cartItemIds })
         });
     }
 
@@ -582,10 +590,10 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
-            body: JSON.stringify({ userId, cartItemIds })
+            body: JSON.stringify({ cartItemIds })
         });
         const json = await resp.json().catch(() => null);
         if (!resp.ok || (json && json.success !== undefined && !isSuccessResponse(json))) {
@@ -651,11 +659,10 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
             body: JSON.stringify({
-                userId: String(userId),
                 cartItemId: String(cartItemId),
                 quantity: Number(quantity)
             })
@@ -669,7 +676,7 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
             body: JSON.stringify([String(cartItemId)])
@@ -979,10 +986,10 @@
         }
         cartPageUserId = String(userId).trim();
         try {
-            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+            const resp = await fetch(`/api/cart`, {
                 method: "GET",
                 headers: {
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(userId)
                 },
                 credentials: "include"
             });

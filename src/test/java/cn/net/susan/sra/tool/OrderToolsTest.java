@@ -19,6 +19,9 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
+/**
+ * 工具函数：OrderToolsTest
+ */
 class OrderToolsTest {
 
     @Mock

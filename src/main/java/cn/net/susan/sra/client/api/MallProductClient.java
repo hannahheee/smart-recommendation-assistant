@@ -10,6 +10,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import java.util.List;
 
 @FeignClient(name = "mall-product-api", contextId = "productFeignClient")
+/**
+ * 上游接口客户端：MallProductClient
+ */
 public interface MallProductClient {
 
     /**
