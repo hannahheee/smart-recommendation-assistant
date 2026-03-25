@@ -1,6 +1,5 @@
 package cn.net.susan.sra.service;
 
-import cn.net.susan.sra.domain.BusinessException;
 import cn.net.susan.sra.domain.ChatRequest;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.domain.ChatSession;
@@ -8,12 +7,21 @@ import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageResponse;
+import cn.net.susan.sra.util.AssertUtil;
 import java.util.List;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 
+/**
+ * 智能助手编排 服务层
+ *
+ * 负责会话校验、限流、意图识别（购物车/订单）与智能回答、商品推荐结果的统一编排与聚合输出。
+ *
+ * @author 苏三 该项目是知识星球：java突击队 的内部项目
+ * @date 2026-03-24
+ */
 @Slf4j
 public class AssistantOrchestratorService {
 
@@ -73,28 +81,24 @@ public class AssistantOrchestratorService {
      * 包括会话校验、限流、购物车意图识别与处理、智能回答与推荐结果整合
      *
      * @param sessionId 会话ID
+     * @param userId    用户ID（可为空；为空时使用演示用户）
      * @param message   用户消息
      * @return 带有回答、推荐与购物车信息的响应
      */
     public SendMessageResponse chat(String sessionId, String userId, String message) {
-        long startNs = System.nanoTime();
         var sessionOpt = chatSessionService.findSession(sessionId);
         if (sessionOpt.isEmpty()) {
             if (chatHistoryService != null && chatHistoryService.hasHistory(sessionId)) {
                 chatSessionService.createSessionWithId(sessionId);
                 sessionOpt = chatSessionService.findSession(sessionId);
             } else {
-                log.warn("assistant.chat session_not_found, sessionId={}, costMs={}",
-                        sessionId, (System.nanoTime() - startNs) / 1_000_000);
-                throw new BusinessException(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "会话不存在或已过期");
+                log.warn("assistant.chat session_not_found, sessionId={}", sessionId);
+                AssertUtil.fail(HttpStatus.NOT_FOUND, "SESSION_NOT_FOUND", "会话不存在或已过期");
             }
         }
         boolean allowed = rateLimiterService.allow("session:" + sessionId);
-        if (!allowed) {
-            log.warn("assistant.chat rate_limited, sessionId={}, costMs={}",
-                    sessionId, (System.nanoTime() - startNs) / 1_000_000);
-            throw new BusinessException(HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "请求过于频繁，请稍后再试");
-        }
+        // 统一在断言点抛出业务异常，由全局异常处理器统一包装返回
+        AssertUtil.isTrue(allowed, HttpStatus.TOO_MANY_REQUESTS, "RATE_LIMITED", "请求过于频繁，请稍后再试");
 
         chatSessionService.increaseCount(sessionId);
         var session = sessionOpt.get();
@@ -112,8 +116,7 @@ public class AssistantOrchestratorService {
                 if (chatHistoryService != null) {
                     chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
                 }
-                log.info("assistant.chat order_confirm_intent done, sessionId={}, costMs={}",
-                        sessionId, (System.nanoTime() - startNs) / 1_000_000);
+                log.info("assistant.chat order_confirm_intent done, sessionId={}", sessionId);
                 return resp;
             }
             String answer = shoppingAssistantService.handleOrderAction(effectiveUserId, message);
@@ -122,8 +125,7 @@ public class AssistantOrchestratorService {
             if (chatHistoryService != null) {
                 chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
             }
-            log.info("assistant.chat order_intent done, sessionId={}, costMs={}",
-                    sessionId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.chat order_intent done, sessionId={}", sessionId);
             return resp;
         }
 
@@ -138,8 +140,7 @@ public class AssistantOrchestratorService {
             if (chatHistoryService != null) {
                 chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
             }
-            log.info("assistant.chat cart_intent done, sessionId={}, costMs={}",
-                    sessionId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.chat cart_intent done, sessionId={}", sessionId);
             return resp;
         }
 
@@ -168,9 +169,8 @@ public class AssistantOrchestratorService {
         if (chatHistoryService != null) {
             chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
         }
-        log.info("assistant.chat success, sessionId={}, hasProducts={}, costMs={}",
-                sessionId, resp.getProducts() != null && !resp.getProducts().isEmpty(),
-                (System.nanoTime() - startNs) / 1_000_000);
+        log.info("assistant.chat success, sessionId={}, hasProducts={}",
+                sessionId, resp.getProducts() != null && !resp.getProducts().isEmpty());
         return resp;
     }
 

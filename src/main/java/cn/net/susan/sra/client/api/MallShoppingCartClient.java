@@ -9,6 +9,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 
 @FeignClient(name = "mall-product-api", contextId = "shoppingCartFeignClient")
+/**
+ * 上游接口客户端：MallShoppingCartClient
+ */
 public interface MallShoppingCartClient {
 
     @PostMapping("/v1/shoppingCart/addShoppingCart")

@@ -11,6 +11,11 @@ public final class TestFixtures {
     private TestFixtures() {
     }
 
+/**
+ * 执行 recommendationResponse
+ *
+ * @return 返回值
+ */
     public static RecommendationResponse recommendationResponse() {
         List<ProductRecommendationItem> items = new ArrayList<>();
 

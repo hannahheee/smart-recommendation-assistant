@@ -7,23 +7,32 @@ import cn.net.susan.sra.client.dto.ShoppingCartConditionDTO;
 import cn.net.susan.sra.client.dto.ShoppingCartDTO;
 import cn.net.susan.sra.client.dto.ShoppingCartProductDTO;
 import cn.net.susan.sra.domain.ApiResponse;
-import cn.net.susan.sra.domain.BusinessException;
 import cn.net.susan.sra.domain.CartAddRequest;
 import cn.net.susan.sra.domain.CartAddResponse;
 import cn.net.susan.sra.domain.CartDeleteItemRequest;
 import cn.net.susan.sra.domain.CartUpdateQuantityRequest;
+import cn.net.susan.sra.util.AssertUtil;
+import cn.net.susan.sra.util.ClientResponseResolver;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
-import java.util.Map;
 import java.util.Objects;
-import java.util.stream.Collectors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 
+/**
+ * 购物车 服务层
+ *
+ * 封装对商城购物车服务的访问，提供面向 Controller 的入参解析、断言校验与统一响应结构。
+ * 外部接口返回值存在历史兼容差异时，在本层进行统一归一化处理。
+ *
+ * @author 苏三 该项目是知识星球：java突击队 的内部项目
+ * @date 2026-03-24
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -54,34 +63,32 @@ public class CartService {
      * @return 操作结果与购物车数量汇总
      */
     public CartAddResponse addToCart(CartAddRequest request) {
-        long startNs = System.nanoTime();
         String userIdRaw = request != null ? request.getUserId() : null;
         String productIdRaw = request != null ? request.getProductId() : null;
         Integer quantity = request != null && request.getQuantity() != null ? request.getQuantity() : 1;
         Long userId = parseRequiredId(userIdRaw, "INVALID_USER_ID", "用户ID不合法");
         Long productId = parseProductId(productIdRaw);
-        if (productId == null) {
-            log.warn("cart.api.add invalid productId, userId={}, productIdRaw={}", userId, productIdRaw);
-            throw new BusinessException(HttpStatus.OK, "INVALID_PRODUCT_ID", "无法解析商品ID");
-        }
+        // 统一在断言处抛出业务异常，由全局异常处理器转换为标准响应
+        AssertUtil.notNull(productId, HttpStatus.OK, "INVALID_PRODUCT_ID", "无法解析商品ID");
+
         int q = Math.max(quantity, 1);
         log.info("cart.api.add start, userId={}, productId={}, quantity={}", userId, productId, q);
+
         ApiResponse<Boolean> addResp = addToCartDetailed(userId, productId, q);
-        if (addResp == null || !addResp.isSuccess()) {
-            String code = addResp != null ? addResp.getCode() : "CART_ADD_FAILED";
-            String msg = addResp != null ? addResp.getMessage() : "加入购物车失败";
-            log.warn("cart.api.add failed, userId={}, productId={}, code={}, costMs={}",
-                    userId, productId, code, (System.nanoTime() - startNs) / 1_000_000);
-            throw new BusinessException(HttpStatus.OK, code, msg);
-        }
+
+        // 提前提取 code/message，避免空响应导致的空指针，同时保证错误码向下透传
+        boolean addOk = addResp != null && addResp.isSuccess();
+        String addCode = addResp != null ? addResp.getCode() : "CART_ADD_FAILED";
+        String addMsg = addResp != null ? addResp.getMessage() : "加入购物车失败";
+        AssertUtil.isTrue(addOk, HttpStatus.OK, addCode, addMsg);
 
         ShoppingCartBuyDTO cart = queryCart(userId);
         int cartQuantityTotal = countTotalQuantity(cart);
         CartAddResponse resp = new CartAddResponse();
         resp.setAdded(true);
         resp.setCartQuantityTotal(cartQuantityTotal);
-        log.info("cart.api.add success, userId={}, productId={}, cartQuantityTotal={}, costMs={}",
-                userId, productId, cartQuantityTotal, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.api.add success, userId={}, productId={}, cartQuantityTotal={}",
+                userId, productId, cartQuantityTotal);
         return resp;
     }
 
@@ -92,28 +99,28 @@ public class CartService {
      * @return 操作结果与购物车数量汇总
      */
     public CartAddResponse updateQuantity(CartUpdateQuantityRequest request) {
-        long startNs = System.nanoTime();
         String userIdRaw = request != null ? request.getUserId() : null;
         String cartItemIdRaw = request != null ? request.getCartItemId() : null;
         Long userId = parseRequiredId(userIdRaw, "INVALID_USER_ID", "用户ID不合法");
         Long cartItemId = parseRequiredId(cartItemIdRaw, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
         Integer quantity = request != null ? request.getQuantity() : null;
         log.info("cart.api.updateQuantity start, userId={}, cartItemId={}, quantity={}", userId, cartItemId, quantity);
+
         ApiResponse<Boolean> updateResp = updateCartItemQuantityStrictDetailed(userId, cartItemId, quantity);
-        if (updateResp == null || !updateResp.isSuccess()) {
-            String code = updateResp != null ? updateResp.getCode() : "CART_UPDATE_FAILED";
-            String msg = updateResp != null ? updateResp.getMessage() : "修改购物车数量失败";
-            log.warn("cart.api.updateQuantity failed, userId={}, cartItemId={}, code={}, costMs={}",
-                    userId, cartItemId, code, (System.nanoTime() - startNs) / 1_000_000);
-            throw new BusinessException(HttpStatus.OK, code, msg);
-        }
+        // 统一断言失败即抛出 BusinessException，交由全局异常处理器返回 ApiResponse.fail(...)
+
+        boolean updateOk = updateResp != null && updateResp.isSuccess();
+        String updateCode = updateResp != null ? updateResp.getCode() : "CART_UPDATE_FAILED";
+        String updateMsg = updateResp != null ? updateResp.getMessage() : "修改购物车数量失败";
+        AssertUtil.isTrue(updateOk, HttpStatus.OK, updateCode, updateMsg);
+
         ShoppingCartBuyDTO cart = queryCart(userId);
         int cartQuantityTotal = countTotalQuantity(cart);
         CartAddResponse resp = new CartAddResponse();
         resp.setAdded(true);
         resp.setCartQuantityTotal(cartQuantityTotal);
-        log.info("cart.api.updateQuantity success, userId={}, cartItemId={}, cartQuantityTotal={}, costMs={}",
-                userId, cartItemId, cartQuantityTotal, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.api.updateQuantity success, userId={}, cartItemId={}, cartQuantityTotal={}",
+                userId, cartItemId, cartQuantityTotal);
         return resp;
     }
 
@@ -124,27 +131,28 @@ public class CartService {
      * @return 操作结果与购物车数量汇总
      */
     public CartAddResponse deleteItem(CartDeleteItemRequest request) {
-        long startNs = System.nanoTime();
         String userIdRaw = request != null ? request.getUserId() : null;
         String cartItemIdRaw = request != null ? request.getCartItemId() : null;
         Long userId = parseRequiredId(userIdRaw, "INVALID_USER_ID", "用户ID不合法");
         Long cartItemId = parseRequiredId(cartItemIdRaw, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
         log.info("cart.api.deleteItem start, userId={}, cartItemId={}", userId, cartItemId);
+
         ApiResponse<Boolean> delResp = deleteCartItemDetailed(userId, cartItemId);
-        if (delResp == null || !delResp.isSuccess()) {
-            String code = delResp != null ? delResp.getCode() : "CART_DELETE_FAILED";
-            String msg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
-            log.warn("cart.api.deleteItem failed, userId={}, cartItemId={}, code={}, costMs={}",
-                    userId, cartItemId, code, (System.nanoTime() - startNs) / 1_000_000);
-            throw new BusinessException(HttpStatus.OK, code, msg);
-        }
+
+        // 失败时以断言方式抛出，避免业务逻辑里出现大量 if + fail 分支
+        boolean delOk = delResp != null && delResp.isSuccess();
+        String delCode = delResp != null ? delResp.getCode() : "CART_DELETE_FAILED";
+        String delMsg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
+        AssertUtil.isTrue(delOk, HttpStatus.OK, delCode, delMsg);
+
         ShoppingCartBuyDTO cart = queryCart(userId);
         int cartQuantityTotal = countTotalQuantity(cart);
+
         CartAddResponse resp = new CartAddResponse();
         resp.setAdded(true);
         resp.setCartQuantityTotal(cartQuantityTotal);
-        log.info("cart.api.deleteItem success, userId={}, cartItemId={}, cartQuantityTotal={}, costMs={}",
-                userId, cartItemId, cartQuantityTotal, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.api.deleteItem success, userId={}, cartItemId={}, cartQuantityTotal={}",
+                userId, cartItemId, cartQuantityTotal);
         return resp;
     }
 
@@ -157,31 +165,33 @@ public class CartService {
      * @return 统一响应，包含成功状态与错误码
      */
     public ApiResponse<Boolean> addToCartDetailed(Long userId, Long productId, Integer quantity) {
-        long startNs = System.nanoTime();
         ShoppingCartDTO dto = new ShoppingCartDTO();
         dto.setUserId(userId);
         dto.setProductId(productId);
         dto.setQuantity(quantity);
+
         Object raw = mallShoppingCartClient.addShoppingCart(dto);
         ApiResponse<Boolean> resp;
-        if (raw == null) {
+        if (raw == null || raw instanceof Boolean || isBooleanLikeString(raw)) {
             resp = ApiResponse.ok(true);
-        } else if (raw instanceof Boolean) {
-            resp = ApiResponse.ok(true);
-        } else if (raw instanceof String s) {
-            String v = s.trim().toLowerCase();
-            if ("true".equals(v) || "false".equals(v)) {
-                resp = ApiResponse.ok(true);
-            } else {
-                resp = toApiResponse(raw, "CART_ADD_FAILED", "加入购物车失败", false);
-            }
         } else {
-            resp = toApiResponse(raw, "CART_ADD_FAILED", "加入购物车失败", false);
+            ApiResponse<Object> base = ClientResponseResolver.generic(raw, objectMapper, "CART_ADD_FAILED", "加入购物车失败", true);
+            resp = base != null && base.isSuccess()
+                    ? ApiResponse.ok(true)
+                    : ApiResponse.fail(base != null ? base.getCode() : "CART_ADD_FAILED", base != null ? base.getMessage() : "加入购物车失败");
         }
-        boolean ok = resp != null && resp.isSuccess();
-        log.info("cart.service.add result, userId={}, productId={}, quantity={}, ok={}, code={}, costMs={}",
-                userId, productId, quantity, ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
-        return resp == null ? ApiResponse.fail("CART_ADD_FAILED", "加入购物车失败（空响应）") : resp;
+        boolean ok = resp.isSuccess();
+        log.info("cart.service.add result, userId={}, productId={}, quantity={}, ok={}, code={}",
+                userId, productId, quantity, ok, resp.getCode());
+        return resp;
+    }
+
+    private boolean isBooleanLikeString(Object raw) {
+        if (!(raw instanceof String s)) {
+            return false;
+        }
+        String v = s.trim().toLowerCase();
+        return "true".equals(v) || "false".equals(v);
     }
 
     /**
@@ -193,7 +203,6 @@ public class CartService {
      * @return 统一响应
      */
     public ApiResponse<Boolean> updateCartItemQuantityDetailed(Long userId, Long cartItemId, Integer quantity) {
-        long startNs = System.nanoTime();
         ShoppingCartDTO dto = new ShoppingCartDTO();
         dto.setId(cartItemId);
         dto.setUserId(userId);
@@ -205,13 +214,22 @@ public class CartService {
         Object raw = tryUpdateShoppingCart(dto);
         ApiResponse<Boolean> resp = toApiResponse(raw, "CART_UPDATE_FAILED", "修改购物车数量失败", true);
         boolean ok = resp != null && resp.isSuccess();
-        log.info("cart.service.update result, userId={}, cartItemId={}, quantity={}, ok={}, code={}, costMs={}",
-                userId, cartItemId, quantity, ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.service.update result, userId={}, cartItemId={}, quantity={}, ok={}, code={}",
+                userId, cartItemId, quantity, ok, resp != null ? resp.getCode() : null);
         return resp == null ? ApiResponse.fail("CART_UPDATE_FAILED", "修改购物车数量失败（空响应）") : resp;
     }
 
+    /**
+     * 更新购物车条目数量（严格模式）
+     *
+     * 兼容外部购物车服务在不同版本中暴露的两个更新接口；优先调用主更新接口，失败时降级调用数量更新接口。
+     *
+     * @param userId     用户ID
+     * @param cartItemId 购物车条目ID
+     * @param quantity   目标数量
+     * @return 统一响应，包含成功状态与错误码/错误信息
+     */
     public ApiResponse<Boolean> updateCartItemQuantityStrictDetailed(Long userId, Long cartItemId, Integer quantity) {
-        long startNs = System.nanoTime();
         ShoppingCartDTO dto = new ShoppingCartDTO();
         dto.setId(cartItemId);
         dto.setUserId(userId);
@@ -227,15 +245,14 @@ public class CartService {
             try {
                 raw = mallShoppingCartClient.updateShoppingCartNum(dto);
             } catch (Exception e2) {
-                log.warn("cart.service.update.strict failed, userId={}, cartItemId={}, costMs={}",
-                        userId, cartItemId, (System.nanoTime() - startNs) / 1_000_000);
+                log.warn("cart.service.update.strict failed, userId={}, cartItemId={}", userId, cartItemId);
                 return ApiResponse.fail("CART_UPDATE_FAILED", "修改购物车数量失败");
             }
         }
         ApiResponse<Boolean> resp = toApiResponse(raw, "CART_UPDATE_FAILED", "修改购物车数量失败", true);
         boolean ok = resp != null && resp.isSuccess();
-        log.info("cart.service.update.strict result, userId={}, cartItemId={}, quantity={}, ok={}, code={}, costMs={}",
-                userId, cartItemId, quantity, ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.service.update.strict result, userId={}, cartItemId={}, quantity={}, ok={}, code={}",
+                userId, cartItemId, quantity, ok, resp != null ? resp.getCode() : null);
         return resp == null ? ApiResponse.fail("CART_UPDATE_FAILED", "修改购物车数量失败（空响应）") : resp;
     }
 
@@ -247,12 +264,11 @@ public class CartService {
      * @return 统一响应
      */
     public ApiResponse<Boolean> deleteCartItemDetailed(Long userId, Long cartItemId) {
-        long startNs = System.nanoTime();
         Object raw = tryDeleteShoppingCart(List.of(cartItemId));
         ApiResponse<Boolean> resp = toDeleteApiResponse(raw, "CART_DELETE_FAILED", "删除购物车商品失败");
         boolean ok = resp != null && resp.isSuccess();
-        log.info("cart.service.delete result, userId={}, cartItemId={}, ok={}, code={}, costMs={}",
-                userId, cartItemId, ok, resp != null ? resp.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.service.delete result, userId={}, cartItemId={}, ok={}, code={}",
+                userId, cartItemId, ok, resp != null ? resp.getCode() : null);
         if (resp != null && resp.isSuccess()) {
             return resp;
         }
@@ -263,8 +279,8 @@ public class CartService {
         Object raw2 = tryUpdateShoppingCart(fallback);
         ApiResponse<Boolean> resp2 = toApiResponse(raw2, "CART_DELETE_FAILED", "删除购物车商品失败", true);
         boolean ok2 = resp2 != null && resp2.isSuccess();
-        log.info("cart.service.delete.fallback result, userId={}, cartItemId={}, ok={}, code={}, costMs={}",
-                userId, cartItemId, ok2, resp2 != null ? resp2.getCode() : null, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("cart.service.delete.fallback result, userId={}, cartItemId={}, ok={}, code={}",
+                userId, cartItemId, ok2, resp2 != null ? resp2.getCode() : null);
         return resp2 == null ? ApiResponse.fail("CART_DELETE_FAILED", "删除购物车商品失败（空响应）") : resp2;
     }
 
@@ -272,13 +288,22 @@ public class CartService {
      * 批量删除购物车条目（面向接口层）
      * 上游接口要求传入购物车条目ID集合，不支持实体入参
      *
-     * @param idRaws 购物车条目ID集合（字符串形式，避免前端精度丢失）
+     * @param ids 购物车条目ID集合
      * @return 影响行数（兼容上游返回）
      */
-    public int deleteShoppingCart(List<String> idRaws) {
-        List<Long> ids = normalizeIdList(idRaws);
-        Object raw = tryDeleteShoppingCart(ids);
-        return unwrapDeleteRows(raw);
+    public int deleteShoppingCart(List<Long> ids) {
+        AssertUtil.notEmpty(ids, HttpStatus.OK, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
+        List<Long> normalizedIds = ids.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toList());
+        AssertUtil.notEmpty(normalizedIds, HttpStatus.OK, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
+        Object raw = tryDeleteShoppingCart(normalizedIds);
+        ApiResponse<Integer> resp = ClientResponseResolver.rows(raw, objectMapper, "CART_DELETE_FAILED", "删除购物车商品失败", true);
+        AssertUtil.isTrue(resp != null && resp.isSuccess(), HttpStatus.OK,
+                resp != null ? resp.getCode() : "CART_DELETE_FAILED",
+                resp != null ? resp.getMessage() : "删除购物车商品失败");
+        Integer rows = resp != null ? resp.getData() : null;
+        return rows != null ? rows : 0;
     }
 
     /**
@@ -288,13 +313,16 @@ public class CartService {
      * @return 购物车实体
      */
     public ShoppingCartBuyDTO queryCart(Long userId) {
-        long startNs = System.nanoTime();
         ShoppingCartConditionDTO conditionDTO = new ShoppingCartConditionDTO();
         conditionDTO.setUserId(userId);
         Object raw = mallShoppingCartClient.getShoppingCartProduct(conditionDTO);
-        ShoppingCartBuyDTO cart = unwrap(raw, ShoppingCartBuyDTO.class);
-        log.info("cart.service.query result, userId={}, totalQuantity={}, costMs={}",
-                userId, countTotalQuantity(cart), (System.nanoTime() - startNs) / 1_000_000);
+        ApiResponse<ShoppingCartBuyDTO> resp = ClientResponseResolver.data(raw, objectMapper, ShoppingCartBuyDTO.class,
+                "CART_QUERY_FAILED", "查询购物车失败", true);
+        AssertUtil.isTrue(resp != null && resp.isSuccess(), HttpStatus.OK,
+                resp != null ? resp.getCode() : "CART_QUERY_FAILED",
+                resp != null ? resp.getMessage() : "查询购物车失败");
+        ShoppingCartBuyDTO cart = resp != null ? resp.getData() : null;
+        log.info("cart.service.query result, userId={}, totalQuantity={}", userId, countTotalQuantity(cart));
         return cart;
     }
 
@@ -389,155 +417,11 @@ public class CartService {
     }
 
     private ApiResponse<Boolean> toDeleteApiResponse(Object raw, String defaultCode, String defaultMessage) {
-        if (raw == null) {
-            return ApiResponse.ok(true);
-        }
-        if (raw instanceof Map<?, ?> map) {
-            Boolean success = coerceBoolean(map.get("success"));
-            if (Boolean.FALSE.equals(success)) {
-                String code = extractString(map, "code");
-                String message = extractString(map, "message");
-                return ApiResponse.fail(code != null ? code : defaultCode, message != null ? message : defaultMessage);
-            }
-            return ApiResponse.ok(true);
-        }
-        if (raw instanceof Boolean b) {
-            return Boolean.TRUE.equals(b) ? ApiResponse.ok(true) : ApiResponse.fail(defaultCode, defaultMessage);
-        }
-        if (raw instanceof Number n) {
-            return n.intValue() >= 0 ? ApiResponse.ok(true) : ApiResponse.fail(defaultCode, defaultMessage);
-        }
-        try {
-            Integer rows = objectMapper.convertValue(raw, Integer.class);
-            return rows != null && rows >= 0 ? ApiResponse.ok(true) : ApiResponse.fail(defaultCode, defaultMessage);
-        } catch (Exception e) {
-            return ApiResponse.ok(true);
-        }
-    }
-
-    private int unwrapDeleteRows(Object raw) {
-        if (raw == null) {
-            return 0;
-        }
-        if (raw instanceof Number n) {
-            return n.intValue();
-        }
-        if (raw instanceof Boolean b) {
-            return Boolean.TRUE.equals(b) ? 1 : 0;
-        }
-        if (raw instanceof Map<?, ?> map) {
-            Boolean success = coerceBoolean(map.get("success"));
-            if (Boolean.FALSE.equals(success)) {
-                String code = extractString(map, "code");
-                String message = extractString(map, "message");
-                throw new BusinessException(HttpStatus.OK, code != null ? code : "CART_DELETE_FAILED",
-                        message != null ? message : "删除购物车商品失败");
-            }
-            Integer rows = unwrap(map, Integer.class);
-            return rows != null ? rows : 0;
-        }
-        try {
-            Integer rows = objectMapper.convertValue(raw, Integer.class);
-            return rows != null ? rows : 0;
-        } catch (Exception e) {
-            return 0;
-        }
-    }
-
-    private List<Long> normalizeIdList(List<String> idRaws) {
-        if (idRaws == null || idRaws.isEmpty()) {
-            throw new BusinessException(HttpStatus.OK, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
-        }
-        List<Long> ids = idRaws.stream()
-                .filter(Objects::nonNull)
-                .map(String::trim)
-                .filter(s -> !s.isEmpty())
-                .map(s -> parseRequiredId(s, "INVALID_CART_ITEM_ID", "购物车条目ID不合法"))
-                .collect(Collectors.toList());
-        if (ids.isEmpty()) {
-            throw new BusinessException(HttpStatus.OK, "INVALID_CART_ITEM_ID", "购物车条目ID不合法");
-        }
-        return ids;
+        return ClientResponseResolver.delete(raw, objectMapper, defaultCode, defaultMessage);
     }
 
     private ApiResponse<Boolean> toApiResponse(Object raw, String defaultCode, String defaultMessage, boolean treatEmptyAsSuccess) {
-        if (raw == null) {
-            return treatEmptyAsSuccess ? ApiResponse.ok(true) : ApiResponse.fail(defaultCode, defaultMessage + "（空响应）");
-        }
-        if (raw instanceof Map<?, ?> map) {
-            Boolean ok = unwrap(map, Boolean.class);
-            Boolean success = coerceBoolean(map.get("success"));
-            if (Boolean.FALSE.equals(success) || !Boolean.TRUE.equals(ok)) {
-                String code = extractString(map, "code");
-                String message = extractString(map, "message");
-                return ApiResponse.fail(code != null ? code : defaultCode, message != null ? message : defaultMessage);
-            }
-            return ApiResponse.ok(true);
-        }
-        Boolean ok = unwrap(raw, Boolean.class);
-        if (Boolean.TRUE.equals(ok)) {
-            return ApiResponse.ok(true);
-        }
-        return ApiResponse.fail(defaultCode, defaultMessage);
-    }
-
-    private String extractString(Map<?, ?> map, String key) {
-        if (map == null || key == null) {
-            return null;
-        }
-        Object v = map.get(key);
-        if (v == null) {
-            return null;
-        }
-        String s = v.toString().trim();
-        return s.isEmpty() ? null : s;
-    }
-
-    private <T> T unwrap(Object raw, Class<T> type) {
-        Object data = raw;
-        if (data instanceof Map<?, ?> map) {
-            if (map.containsKey("data")) {
-                data = map.get("data");
-            } else if (map.containsKey("result")) {
-                data = map.get("result");
-            } else {
-                log.warn("cart.service.unwrap unexpected wrapper keys, targetType={}, keys={}",
-                        type.getSimpleName(), map.keySet());
-            }
-        }
-        if (data == null) {
-            return null;
-        }
-        if (type == Boolean.class) {
-            return type.cast(coerceBoolean(data));
-        }
-        if (type.isInstance(data)) {
-            return type.cast(data);
-        }
-        return objectMapper.convertValue(data, type);
-    }
-
-    private Boolean coerceBoolean(Object data) {
-        if (data instanceof Boolean b) {
-            return b;
-        }
-        if (data instanceof Number n) {
-            return n.intValue() != 0;
-        }
-        if (data instanceof String s) {
-            String v = s.trim().toLowerCase();
-            if (v.isEmpty()) {
-                return null;
-            }
-            if ("true".equals(v) || "1".equals(v) || "yes".equals(v)) {
-                return true;
-            }
-            if ("false".equals(v) || "0".equals(v) || "no".equals(v)) {
-                return false;
-            }
-            return null;
-        }
-        return objectMapper.convertValue(data, Boolean.class);
+        return ClientResponseResolver.okBoolean(raw, objectMapper, defaultCode, defaultMessage, treatEmptyAsSuccess);
     }
 
     private Long parseProductId(String rawProductId) {
@@ -556,13 +440,12 @@ public class CartService {
     }
 
     private Long parseRequiredId(String raw, String code, String message) {
-        if (raw == null || raw.trim().isEmpty()) {
-            throw new BusinessException(HttpStatus.OK, code, message);
-        }
+        AssertUtil.hasText(raw, HttpStatus.OK, code, message);
         try {
             return Long.parseLong(raw.trim());
         } catch (NumberFormatException e) {
-            throw new BusinessException(HttpStatus.OK, code, message);
+            AssertUtil.fail(HttpStatus.OK, code, message);
+            return null;
         }
     }
 }

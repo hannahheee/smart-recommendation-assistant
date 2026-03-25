@@ -4,6 +4,9 @@ server:
 sra:
   gateway:
     base-url: ${SUSAN_MALL_GATEWAY_BASE_URL:http://localhost:8020}
+  auth:
+    anonymous-get-paths:
+      - /api/assistant/recommendations/daily-picks
   order:
     create-paths:
       - ${SUSAN_MALL_ORDER_CREATE_PATH:/v1/order/createOrder}

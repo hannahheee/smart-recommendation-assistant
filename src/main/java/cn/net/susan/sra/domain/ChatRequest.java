@@ -19,18 +19,38 @@ public class ChatRequest {
      */
     private String userId;
 
+/**
+ * 获取 Message
+ *
+ * @return 返回值
+ */
     public String getMessage() {
         return message;
     }
 
+/**
+ * 设置 Message
+ *
+ * @param message 参数
+ */
     public void setMessage(String message) {
         this.message = message;
     }
 
+/**
+ * 获取 UserId
+ *
+ * @return 返回值
+ */
     public String getUserId() {
         return userId;
     }
 
+/**
+ * 设置 UserId
+ *
+ * @param userId 参数
+ */
     public void setUserId(String userId) {
         this.userId = userId;
     }

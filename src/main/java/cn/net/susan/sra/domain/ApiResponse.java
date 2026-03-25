@@ -27,6 +27,12 @@ public class ApiResponse<T> {
      */
     private T data;
 
+    /**
+     * 构造成功响应
+     *
+     * @param data 响应数据
+     * @return success=true 的响应对象
+     */
     public static <T> ApiResponse<T> ok(T data) {
         ApiResponse<T> resp = new ApiResponse<>();
         resp.setSuccess(true);
@@ -36,6 +42,13 @@ public class ApiResponse<T> {
         return resp;
     }
 
+    /**
+     * 构造失败响应
+     *
+     * @param code    业务错误码
+     * @param message 错误提示
+     * @return success=false 的响应对象
+     */
     public static <T> ApiResponse<T> fail(String code, String message) {
         ApiResponse<T> resp = new ApiResponse<>();
         resp.setSuccess(false);

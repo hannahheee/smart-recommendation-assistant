@@ -421,7 +421,7 @@
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        ...buildAuthHeaders()
+                        ...buildUserHeaders(currentUserId)
                     },
                     credentials: "include",
                     body: JSON.stringify(req)
@@ -441,7 +441,7 @@
             const resp = await fetch("/api/assistant/history?sessionId=" + encodeURIComponent(sid), {
                 method: "GET",
                 headers: {
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(currentUserId)
                 },
                 credentials: "include"
             });
@@ -718,6 +718,14 @@
         return { "Authorization": `Bearer ${token}` };
     }
 
+    function buildUserHeaders(userId) {
+        const uid = userId != null ? String(userId).trim() : "";
+        if (!uid) {
+            return { ...buildAuthHeaders() };
+        }
+        return { ...buildAuthHeaders(), "X-User-Id": uid };
+    }
+
     async function fetchSidebarUserProfile() {
         const candidates = [
             "/api/auth/v1/web/user/getUserDetail",
@@ -784,10 +792,10 @@
             return;
         }
         try {
-            const resp = await fetch(`/api/cart?userId=${encodeURIComponent(String(userId))}`, {
+            const resp = await fetch(`/api/cart`, {
                 method: "GET",
                 headers: {
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(userId)
                 },
                 credentials: "include"
             });
@@ -958,11 +966,10 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(currentUserId)
             },
             credentials: "include",
             body: JSON.stringify({
-                userId: String(currentUserId),
                 productId: pid,
                 quantity: 1
             })
@@ -1061,6 +1068,16 @@
                 }
             });
         }
+    }
+
+    async function ensureCurrentUserIdReady() {
+        if (currentUserId != null) {
+            return String(currentUserId);
+        }
+        const profile = await fetchSidebarUserProfile();
+        applySidebarUserProfile(profile);
+        const uid = profile && profile.userId ? String(profile.userId).trim() : "";
+        return uid || null;
     }
 
     const products = [
@@ -1188,6 +1205,7 @@
         if (!normalized) {
             return { ok: false, message: "EMPTY_MESSAGE" };
         }
+        await ensureCurrentUserIdReady();
         const displayText = meta && meta.displayText != null ? String(meta.displayText) : normalized;
         const outgoingText = meta && meta.outgoingText != null ? String(meta.outgoingText) : normalized;
         if (!(meta && meta.skipAddUser === true)) {
@@ -1208,12 +1226,11 @@
                     method: "POST",
                     headers: {
                         "Content-Type": "application/json",
-                        ...buildAuthHeaders()
+                        ...buildUserHeaders(currentUserId)
                     },
                     credentials: "include",
                     body: JSON.stringify({
                         sessionId: sid,
-                        userId: currentUserId != null ? String(currentUserId) : null,
                         message: outgoingText
                     })
                 });
@@ -1272,10 +1289,11 @@
             flushChatHistoryAppendQueue().catch(() => {});
             return chatSessionId;
         }
+        await ensureCurrentUserIdReady();
         const resp = await fetch("/api/assistant/sessions", {
             method: "POST",
             headers: {
-                ...buildAuthHeaders()
+                ...buildUserHeaders(currentUserId)
             },
             credentials: "include"
         });
@@ -2534,10 +2552,10 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
-            body: JSON.stringify({ userId, cartItemIds })
+            body: JSON.stringify({ cartItemIds })
         });
     }
 
@@ -2562,10 +2580,10 @@
         if (!uid || !/^\d+$/.test(uid)) {
             return null;
         }
-        const resp = await fetch(`/api/cart?userId=${encodeURIComponent(uid)}`, {
+        const resp = await fetch(`/api/cart`, {
             method: "GET",
             headers: {
-                ...buildAuthHeaders()
+                ...buildUserHeaders(uid)
             },
             credentials: "include"
         });
@@ -2581,11 +2599,10 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
             body: JSON.stringify({
-                userId: String(userId),
                 cartItemId: String(cartItemId),
                 quantity: Number(quantity)
             })
@@ -2600,7 +2617,7 @@
             method: "POST",
             headers: {
                 "Content-Type": "application/json",
-                ...buildAuthHeaders()
+                ...buildUserHeaders(userId)
             },
             credentials: "include",
             body: JSON.stringify(ids)
@@ -3333,26 +3350,36 @@
         return found || list[0];
     }
 
+    const defaultReceiverCacheTtlMs = 5 * 60 * 1000;
+    const defaultReceiverCache = new Map();
+    const defaultReceiverInFlight = new Map();
+
     async function fetchDefaultReceiverFromMall(userId) {
         const uid = Number(userId);
         if (!Number.isFinite(uid) || uid <= 0) {
             return null;
         }
-        const listPaths = [
-            "/api/auth/v1/mobile/deliveryAddress/getUserDeliveryAddressList"
-        ];
-        const queries = [
-            () => `?userId=${encodeURIComponent(String(uid))}`,
-            () => `?uid=${encodeURIComponent(String(uid))}`
-        ];
-
-        for (const path of listPaths) {
-            for (const buildQuery of queries) {
+        const cacheKey = String(uid);
+        const cached = defaultReceiverCache.get(cacheKey);
+        if (cached && (Date.now() - cached.ts) < defaultReceiverCacheTtlMs) {
+            return cached.value;
+        }
+        const inflight = defaultReceiverInFlight.get(cacheKey);
+        if (inflight) {
+            return inflight;
+        }
+        const p = (async () => {
+            const path = "/api/auth/v1/mobile/deliveryAddress/getUserDeliveryAddressList";
+            const queryCandidates = [
+                `?userId=${encodeURIComponent(cacheKey)}`,
+                `?uid=${encodeURIComponent(cacheKey)}`
+            ];
+            for (const q of queryCandidates) {
                 try {
-                    const resp = await fetch(buildGatewayUrl(path) + buildQuery(), {
+                    const resp = await fetch(buildGatewayUrl(path) + q, {
                         method: "GET",
                         headers: {
-                            ...buildAuthHeaders()
+                            ...buildUserHeaders(cacheKey)
                         },
                         credentials: "include"
                     });
@@ -3379,8 +3406,16 @@
                 } catch (e) {
                 }
             }
+            return null;
+        })();
+        defaultReceiverInFlight.set(cacheKey, p);
+        try {
+            const value = await p;
+            defaultReceiverCache.set(cacheKey, { ts: Date.now(), value });
+            return value;
+        } finally {
+            defaultReceiverInFlight.delete(cacheKey);
         }
-        return null;
     }
 
     async function fetchOrdersFromMall(userId, statusTab, options) {
@@ -3517,6 +3552,7 @@
     function extractSubmitPayloadFromConfirmData(data, userId, cartItemIds) {
         const ids = Array.isArray(cartItemIds) ? cartItemIds.filter(Boolean).map(x => String(x).trim()).filter(Boolean) : [];
         const submit = {
+            cartItemIds: ids,
             remark: "",
             items: ids.map(id => ({ shoppingCartId: id, couponId: null }))
         };
@@ -3565,15 +3601,31 @@
     }
 
     async function submitOrderWithPayload(payload) {
+        const ids = (() => {
+            if (payload && Array.isArray(payload.cartItemIds)) {
+                return payload.cartItemIds.map(x => String(x).trim()).filter(Boolean);
+            }
+            const items = payload && Array.isArray(payload.items) ? payload.items : [];
+            return items.map(it => {
+                if (!it || typeof it !== "object") {
+                    return "";
+                }
+                const v = pickFirstString(it, ["shoppingCartId", "id", "cartItemId", "cartId"]);
+                return v ? String(v).trim() : "";
+            }).filter(Boolean);
+        })();
+        if (!ids.length) {
+            return { ok: false, message: "未找到已选商品" };
+        }
         try {
             const resp = await fetch("/api/order/submit", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(currentUserId)
                 },
                 credentials: "include",
-                body: JSON.stringify(payload || {})
+                body: JSON.stringify({ cartItemIds: ids })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
             if (!resp.ok) {
@@ -3602,16 +3654,13 @@
         if (!cartItemIds.length) {
             return { ok: false, message: "未找到已选商品" };
         }
-        const confirmReq = {
-            items: cartItemIds.map(id => ({ shoppingCartId: id })),
-            couponIds: []
-        };
+        const confirmReq = { cartItemIds };
         try {
             const resp = await fetch("/api/order/confirm", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(uid)
                 },
                 credentials: "include",
                 body: JSON.stringify(confirmReq)
@@ -3645,13 +3694,13 @@
         if (!code) {
             return { ok: false, message: "订单号不能为空" };
         }
-        const payload = { userId: Number(uid), tradeCode: code };
+        const payload = { tradeCode: code };
         try {
             const resp = await fetch("/api/order/cancel", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(uid)
                 },
                 credentials: "include",
                 body: JSON.stringify(payload)
@@ -3688,13 +3737,13 @@
         if (!code) {
             return { ok: false, message: "订单号不能为空" };
         }
-        const payload = { userId: Number(uid), tradeCode: code };
+        const payload = { tradeCode: code };
         try {
             const resp = await fetch("/api/order/receive", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(uid)
                 },
                 credentials: "include",
                 body: JSON.stringify(payload)
@@ -3731,13 +3780,13 @@
         if (!code) {
             return { ok: false, message: "订单号不能为空" };
         }
-        const payload = { userId: Number(uid), tradeCode: code, reason: String(reason || "").trim() };
+        const payload = { tradeCode: code, reason: String(reason || "").trim() };
         try {
             const resp = await fetch("/api/order/afterSale/apply", {
                 method: "POST",
                 headers: {
                     "Content-Type": "application/json",
-                    ...buildAuthHeaders()
+                    ...buildUserHeaders(uid)
                 },
                 credentials: "include",
                 body: JSON.stringify(payload)

@@ -6,6 +6,7 @@ import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageRequest;
+import cn.net.susan.sra.domain.UserContext;
 import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
 import cn.net.susan.sra.service.CartService;
 import cn.net.susan.sra.service.ChatHistoryService;
@@ -13,10 +14,13 @@ import cn.net.susan.sra.service.ChatSessionService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
+import cn.net.susan.sra.util.UserContextHolder;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +38,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.mockito.Mockito.never;
 
 @WebMvcTest(controllers = AssistantController.class)
+/**
+ * Web 控制器：AssistantControllerTest
+ */
 class AssistantControllerTest {
 
     @Autowired
@@ -54,13 +61,24 @@ class AssistantControllerTest {
     @MockBean
     private ChatHistoryService chatHistoryService;
 
+    @BeforeEach
+    void setUp() {
+        UserContextHolder.set(UserContext.builder().userId(1L).build());
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserContextHolder.clear();
+    }
+
     @Test
     void should_create_session_when_request_valid() throws Exception {
         ChatSession session = new ChatSession();
         session.setSessionId("sid-123");
         Mockito.when(chatSessionService.createSession()).thenReturn(session);
 
-        mockMvc.perform(post("/api/assistant/sessions"))
+        mockMvc.perform(post("/api/assistant/sessions")
+                        .header("X-User-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.sessionId").value("sid-123"));
@@ -79,6 +97,7 @@ class AssistantControllerTest {
         request.setMessage("帮我推荐一款键盘");
 
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -106,6 +125,7 @@ class AssistantControllerTest {
         request.setMessage("我想买第一个商品");
 
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -127,6 +147,7 @@ class AssistantControllerTest {
         request.setMessage("我想购买送给程序员男朋友的礼物，预算是5000元。");
 
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -149,10 +170,11 @@ class AssistantControllerTest {
 
         SendMessageRequest request = new SendMessageRequest();
         request.setSessionId("sid-123");
-        request.setUserId("12");
         request.setMessage("我确认订单，请下单购物车已选商品");
 
+        UserContextHolder.set(UserContext.builder().userId(12L).build());
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "12")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -187,6 +209,7 @@ class AssistantControllerTest {
         request.setMessage("推荐几款适合程序员的笔记本电脑");
 
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -203,6 +226,7 @@ class AssistantControllerTest {
         request.setSessionId("sid-123");
 
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isBadRequest());
@@ -217,6 +241,7 @@ class AssistantControllerTest {
         request.setMessage("你好");
 
         mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isNotFound())
@@ -234,6 +259,7 @@ class AssistantControllerTest {
                 .thenAnswer(invocation -> cn.net.susan.sra.TestFixtures.recommendationResponse());
 
         mockMvc.perform(post("/api/assistant/recommendations")
+                        .header("X-User-Id", "1")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
@@ -246,7 +272,8 @@ class AssistantControllerTest {
         Mockito.when(recommendationService.getDailyPicks())
                 .thenReturn(cn.net.susan.sra.TestFixtures.recommendationResponse());
 
-        mockMvc.perform(get("/api/assistant/recommendations/daily-picks"))
+        mockMvc.perform(get("/api/assistant/recommendations/daily-picks")
+                        .header("X-User-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.items").isArray());
@@ -258,7 +285,7 @@ class AssistantControllerTest {
                 .thenReturn(cn.net.susan.sra.TestFixtures.recommendationResponse());
 
         mockMvc.perform(get("/api/assistant/recommendations/personalized")
-                        .param("userId", "1"))
+                        .header("X-User-Id", "1"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.items").isArray());

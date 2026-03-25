@@ -12,13 +12,13 @@ import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import cn.net.susan.sra.service.AssistantOrchestratorService;
+import cn.net.susan.sra.util.UserContextHolder;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
@@ -79,7 +79,7 @@ public class AssistantController {
     public SendMessageResponse chat(@Valid @RequestBody SendMessageRequest request) {
         String sessionId = request.getSessionId();
         String message = request.getMessage();
-        return assistantOrchestratorService.chat(sessionId, request.getUserId(), message);
+        return assistantOrchestratorService.chat(sessionId, UserContextHolder.getUserIdString(), message);
     }
 
     /**
@@ -91,21 +91,18 @@ public class AssistantController {
      */
     @PostMapping("/assistant/recommendations")
     public RecommendationResponse recommend(@Valid @RequestBody RecommendationRequest request) {
-        RecommendationResponse response = recommendationService.recommend(request);
-        return response;
+        return recommendationService.recommend(request);
     }
 
     /**
      * 个性化商品推荐接口
      * 根据用户画像（浏览、收藏）生成推荐
      *
-     * @param userId 用户ID
      * @return 推荐商品列表
      */
     @GetMapping("/assistant/recommendations/personalized")
-    public RecommendationResponse recommendPersonalized(@RequestParam Long userId) {
-        RecommendationResponse response = recommendationService.getPersonalizedRecommendations(userId);
-        return response;
+    public RecommendationResponse recommendPersonalized() {
+        return recommendationService.getPersonalizedRecommendations(UserContextHolder.getUserId());
     }
 
     /**
@@ -115,7 +112,6 @@ public class AssistantController {
      */
     @GetMapping("/assistant/recommendations/daily-picks")
     public RecommendationResponse recommendDailyPicks() {
-        RecommendationResponse response = recommendationService.getDailyPicks();
-        return response;
+        return recommendationService.getDailyPicks();
     }
 }

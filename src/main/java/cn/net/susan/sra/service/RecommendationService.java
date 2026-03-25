@@ -95,6 +95,12 @@ public class RecommendationService {
      * @param request 推荐请求（包含场景、查询词）
      * @return 结构化的商品推荐列表
      */
+/**
+ * 执行 recommend
+ *
+ * @param request 参数
+ * @return 返回值
+ */
     public RecommendationResponse recommend(RecommendationRequest request) {
         String query = request.getQuery();
         String scene = request.getScene();

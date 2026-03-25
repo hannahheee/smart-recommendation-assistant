@@ -54,7 +54,6 @@ public class ShoppingAssistantService {
      * @return AI回复内容
      */
     public String chat(ChatRequest request) {
-        long startNs = System.nanoTime();
         String message = request.getMessage();
         String userId = request.getUserId();
         String promptMessage = message;
@@ -74,7 +73,7 @@ public class ShoppingAssistantService {
             spec = spec.advisors(new QuestionAnswerAdvisor(vectorStore, SearchRequest.builder().build()));
         }
         String content = spec.call().content();
-        log.info("assistant.llm.chat success, costMs={}", (System.nanoTime() - startNs) / 1_000_000);
+        log.info("assistant.llm.chat success");
         return content;
     }
 
@@ -118,14 +117,13 @@ public class ShoppingAssistantService {
      * @return 面向用户的文本回复
      */
     public String handleCartAction(Long userId, String message, List<ChatRecommendedProduct> lastRecommendedProducts) {
-        long startNs = System.nanoTime();
         String msg = message == null ? "" : message.trim();
         log.info("assistant.cart.intent start, userId={}, messageLen={}, recommendedItems={}",
                 userId, msg.length(), lastRecommendedProducts != null ? lastRecommendedProducts.size() : 0);
         if (isQueryCartIntent(msg)) {
             ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
             String content = "当前购物车：\n" + formatCart(cart);
-            log.info("assistant.cart.intent query done, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.cart.intent query done, userId={}", userId);
             return content;
         }
 
@@ -151,8 +149,8 @@ public class ShoppingAssistantService {
             if (updateResp == null || !updateResp.isSuccess()) {
                 String code = updateResp != null ? updateResp.getCode() : "CART_UPDATE_FAILED";
                 String errMsg = updateResp != null ? updateResp.getMessage() : "修改购物车数量失败";
-                log.warn("assistant.cart.intent update_failed, userId={}, cartItemId={}, quantity={}, code={}, costMs={}",
-                        userId, target.getId(), targetQuantity, code, (System.nanoTime() - startNs) / 1_000_000);
+                log.warn("assistant.cart.intent update_failed, userId={}, cartItemId={}, quantity={}, code={}",
+                        userId, target.getId(), targetQuantity, code);
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
                 if (displayMessage.isEmpty()) {
                     displayMessage = "修改购物车数量失败";
@@ -180,8 +178,8 @@ public class ShoppingAssistantService {
             Integer beforeQ = target.getQuantity();
             String suffix = beforeQ != null ? ("（" + beforeQ + "→" + targetQuantity + "）") : "";
             String content = "已为你修改购物车数量：" + title + " ×" + targetQuantity + suffix + "\n当前购物车：\n" + formatCart(cartAfter);
-            log.info("assistant.cart.intent update_success, userId={}, cartItemId={}, quantity={}, costMs={}",
-                    userId, target.getId(), targetQuantity, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.cart.intent update_success, userId={}, cartItemId={}, quantity={}",
+                    userId, target.getId(), targetQuantity);
             return content;
         }
 
@@ -210,8 +208,7 @@ public class ShoppingAssistantService {
                         }
                     }
                     ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
-                    log.info("assistant.cart.intent clear_success, userId={}, deletedCount={}, costMs={}",
-                            userId, items.size(), (System.nanoTime() - startNs) / 1_000_000);
+                    log.info("assistant.cart.intent clear_success, userId={}, deletedCount={}", userId, items.size());
                     return "已为你清空购物车。\n当前购物车：\n" + formatCart(cartAfter);
                 }
                 log.warn("assistant.cart.intent delete resolve_failed, userId={}, messagePreview={}", userId, preview(msg));
@@ -221,8 +218,8 @@ public class ShoppingAssistantService {
             if (delResp == null || !delResp.isSuccess()) {
                 String code = delResp != null ? delResp.getCode() : "CART_DELETE_FAILED";
                 String errMsg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
-                log.warn("assistant.cart.intent delete_failed, userId={}, cartItemId={}, code={}, costMs={}",
-                        userId, target.getId(), code, (System.nanoTime() - startNs) / 1_000_000);
+                log.warn("assistant.cart.intent delete_failed, userId={}, cartItemId={}, code={}",
+                        userId, target.getId(), code);
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
                 if (displayMessage.isEmpty()) {
                     displayMessage = "删除购物车商品失败";
@@ -235,8 +232,7 @@ public class ShoppingAssistantService {
                     ? target.getProductName()
                     : (target.getProductId() != null ? ("商品ID=" + target.getProductId()) : "商品");
             String content = "已为你从购物车删除：" + title + "\n当前购物车：\n" + formatCart(cartAfter);
-            log.info("assistant.cart.intent delete_success, userId={}, cartItemId={}, costMs={}",
-                    userId, target.getId(), (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.cart.intent delete_success, userId={}, cartItemId={}", userId, target.getId());
             return content;
         }
 
@@ -250,8 +246,8 @@ public class ShoppingAssistantService {
         if (addResp == null || !addResp.isSuccess()) {
             String code = addResp != null ? addResp.getCode() : "CART_ADD_FAILED";
             String errMsg = addResp != null ? addResp.getMessage() : "加入购物车失败";
-            log.warn("assistant.cart.intent add_failed, userId={}, productId={}, quantity={}, code={}, costMs={}",
-                    userId, resolved.productId, quantity, code, (System.nanoTime() - startNs) / 1_000_000);
+            log.warn("assistant.cart.intent add_failed, userId={}, productId={}, quantity={}, code={}",
+                    userId, resolved.productId, quantity, code);
             String displayMessage = errMsg != null ? errMsg.trim() : "";
             if (displayMessage.isEmpty()) {
                 displayMessage = "加入购物车失败";
@@ -263,13 +259,19 @@ public class ShoppingAssistantService {
         ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
         String title = resolved.title != null && !resolved.title.isBlank() ? resolved.title : ("商品ID=" + resolved.productId);
         String content = "已为你加入购物车：" + title + " ×" + quantity + "\n当前购物车：\n" + formatCart(cart);
-        log.info("assistant.cart.intent add_success, userId={}, productId={}, quantity={}, costMs={}",
-                userId, resolved.productId, quantity, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("assistant.cart.intent add_success, userId={}, productId={}, quantity={}",
+                userId, resolved.productId, quantity);
         return content;
     }
 
+/**
+ * 处理OrderAction
+ *
+ * @param userId 参数
+ * @param message 参数
+ * @return 返回值
+ */
     public String handleOrderAction(Long userId, String message) {
-        long startNs = System.nanoTime();
         String msg = message == null ? "" : message.trim();
         log.info("assistant.order.intent start, userId={}, messageLen={}", userId, msg.length());
 
@@ -287,7 +289,7 @@ public class ShoppingAssistantService {
                 }
                 return displayMessage;
             }
-            log.info("assistant.order.intent cancel_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.order.intent cancel_success, userId={}", userId);
             return "已为你提交取消订单请求，订单号：" + code + "。你可以在“我的订单”页面刷新查看状态。";
         }
 
@@ -305,7 +307,7 @@ public class ShoppingAssistantService {
                 }
                 return displayMessage;
             }
-            log.info("assistant.order.intent receive_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.order.intent receive_success, userId={}", userId);
             return "已为你提交确认收货请求，订单号：" + code + "。你可以在“我的订单”页面刷新查看状态。";
         }
 
@@ -324,7 +326,7 @@ public class ShoppingAssistantService {
                 }
                 return displayMessage;
             }
-            log.info("assistant.order.intent after_sale_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.order.intent after_sale_success, userId={}", userId);
             return "已为你提交退货/售后申请，订单号：" + code + (reason != null && !reason.isBlank() ? "，原因：" + reason.trim() : "") + "。你可以在“我的订单”页面查看售后进度。";
         }
 
@@ -338,7 +340,7 @@ public class ShoppingAssistantService {
                 }
                 return displayMessage;
             }
-            log.info("assistant.order.intent query_success, userId={}, costMs={}", userId, (System.nanoTime() - startNs) / 1_000_000);
+            log.info("assistant.order.intent query_success, userId={}", userId);
             return "已为你查询订单。你也可以打开“我的订单”页面查看详情。\n订单数据：\n" + String.valueOf(resp.getData());
         }
 
@@ -351,8 +353,7 @@ public class ShoppingAssistantService {
                 displayMessage = "下单失败";
             }
             if (!"EMPTY_CART_SELECTION".equals(code) && !displayMessage.contains("还没有选择")) {
-                log.warn("assistant.order.intent submit_failed, userId={}, code={}, costMs={}",
-                        userId, code, (System.nanoTime() - startNs) / 1_000_000);
+                log.warn("assistant.order.intent submit_failed, userId={}, code={}", userId, code);
                 return displayMessage;
             }
 
@@ -381,17 +382,15 @@ public class ShoppingAssistantService {
                 if (submitDisplay.isEmpty()) {
                     submitDisplay = "下单失败";
                 }
-                log.warn("assistant.order.intent submit_by_cart_failed, userId={}, cartItemIds={}, code={}, costMs={}",
-                        userId, cartItemIds, submitResp != null ? submitResp.getCode() : "ORDER_SUBMIT_FAILED",
-                        (System.nanoTime() - startNs) / 1_000_000);
+                log.warn("assistant.order.intent submit_by_cart_failed, userId={}, cartItemIds={}, code={}",
+                        userId, cartItemIds, submitResp != null ? submitResp.getCode() : "ORDER_SUBMIT_FAILED");
                 return submitDisplay;
             }
             resp = submitResp;
         }
 
         String orderNo = resp.getData();
-        log.info("assistant.order.intent submit_success, userId={}, orderNo={}, costMs={}",
-                userId, orderNo, (System.nanoTime() - startNs) / 1_000_000);
+        log.info("assistant.order.intent submit_success, userId={}, orderNo={}", userId, orderNo);
         return "已为你下单成功" + (orderNo != null && !orderNo.isBlank() ? "，订单号：" + orderNo : "") + "。\n可在“我的订单”页面查看。";
     }
 

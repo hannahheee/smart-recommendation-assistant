@@ -1,37 +1,48 @@
 package cn.net.susan.sra.config;
 
-import jakarta.servlet.http.Cookie;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
-import java.util.Set;
+import cn.net.susan.sra.web.interceptor.UserContextInterceptor;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.util.StringUtils;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
 @Configuration
+/**
+ * 配置类：AuthWebMvcConfig
+ */
 public class AuthWebMvcConfig implements WebMvcConfigurer {
 
+/**
+ * 新增Interceptors
+ *
+ * @param registry 参数
+ */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
+        registry.addInterceptor(userContextInterceptor)
+                .addPathPatterns("/api/**")
+                .excludePathPatterns("/login");
         registry.addInterceptor(new LoginRequiredInterceptor())
                 .addPathPatterns("/chat", "/orders/**", "/cart", "/pay", "/favorites", "/recommendations")
                 .excludePathPatterns("/login");
     }
 
+    @Autowired
+    private UserContextInterceptor userContextInterceptor;
+
     static class LoginRequiredInterceptor implements HandlerInterceptor {
 
         private static final String TOKEN_COOKIE_NAME = "SRA_TOKEN";
-        private static final Set<String> ALLOW_METHODS = Set.of("GET", "HEAD");
+        private static final java.util.Set<String> ALLOW_METHODS = java.util.Set.of("GET", "HEAD");
 
         @Override
-        public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
+        public boolean preHandle(jakarta.servlet.http.HttpServletRequest request, jakarta.servlet.http.HttpServletResponse response, Object handler) throws Exception {
             if (request == null || response == null) {
                 return true;
             }
             String method = request.getMethod();
-            if (StringUtils.hasText(method) && !ALLOW_METHODS.contains(method.toUpperCase())) {
+            if (org.springframework.util.StringUtils.hasText(method) && !ALLOW_METHODS.contains(method.toUpperCase())) {
                 return true;
             }
             if (hasLoginToken(request)) {
@@ -41,23 +52,23 @@ public class AuthWebMvcConfig implements WebMvcConfigurer {
             return false;
         }
 
-        private boolean hasLoginToken(HttpServletRequest request) {
+        private boolean hasLoginToken(jakarta.servlet.http.HttpServletRequest request) {
             String authorization = request.getHeader("Authorization");
-            if (StringUtils.hasText(authorization)) {
+            if (org.springframework.util.StringUtils.hasText(authorization)) {
                 return true;
             }
-            Cookie[] cookies = request.getCookies();
+            jakarta.servlet.http.Cookie[] cookies = request.getCookies();
             if (cookies == null || cookies.length == 0) {
                 return false;
             }
-            for (Cookie cookie : cookies) {
+            for (jakarta.servlet.http.Cookie cookie : cookies) {
                 if (cookie == null) {
                     continue;
                 }
                 if (!TOKEN_COOKIE_NAME.equals(cookie.getName())) {
                     continue;
                 }
-                return StringUtils.hasText(cookie.getValue());
+                return org.springframework.util.StringUtils.hasText(cookie.getValue());
             }
             return false;
         }

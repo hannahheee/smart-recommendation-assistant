@@ -3,12 +3,17 @@ package cn.net.susan.sra.tool;
 import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
 import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.service.CartService;
+
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.stereotype.Component;
 
+/**
+ * 工具函数：CartTools
+ */
 @Component
 @Slf4j
 public class CartTools {
@@ -17,10 +22,23 @@ public class CartTools {
 
     private final CartService cartService;
 
+    /**
+     * 执行 CartTools
+     *
+     * @param cartService 参数
+     */
     public CartTools(CartService cartService) {
         this.cartService = cartService;
     }
 
+    /**
+     * 新增ShoppingCart
+     *
+     * @param userId    参数
+     * @param productId 参数
+     * @param quantity  参数
+     * @return 返回值
+     */
     @Tool(description = "加入购物车。参数：userId、productId、quantity。返回是否成功。")
     public boolean addShoppingCart(Long userId, String productId, Integer quantity) {
         Long parsedProductId = parseProductId(productId);
@@ -34,6 +52,14 @@ public class CartTools {
         return cartService.addToCart(userId, parsedProductId, q);
     }
 
+    /**
+     * 新增ShoppingCartDetailed
+     *
+     * @param userId    参数
+     * @param productId 参数
+     * @param quantity  参数
+     * @return 返回值
+     */
     @Tool(description = "加入购物车并返回结构化结果。参数：userId、productId、quantity。返回 ApiResponse：success、code、message、data(商品ID)。")
     public ApiResponse<Long> addShoppingCartDetailed(Long userId, String productId, Integer quantity) {
         Long parsedProductId = parseProductId(productId);
@@ -53,11 +79,25 @@ public class CartTools {
         return ApiResponse.ok(parsedProductId);
     }
 
+    /**
+     * 查询ShoppingCart
+     *
+     * @param userId 参数
+     * @return 返回值
+     */
     @Tool(description = "查询购物车列表。参数：userId。返回购物车聚合结构。")
     public ShoppingCartBuyDTO queryShoppingCart(Long userId) {
         return cartService.queryCart(userId);
     }
 
+    /**
+     * 更新CartItemQuantityDetailed
+     *
+     * @param userId     参数
+     * @param cartItemId 参数
+     * @param quantity   参数
+     * @return 返回值
+     */
     @Tool(description = "修改购物车条目数量。参数：userId、cartItemId、quantity。返回 ApiResponse：success、code、message、data(是否成功)。")
     public ApiResponse<Boolean> updateCartItemQuantityDetailed(Long userId, String cartItemId, Integer quantity) {
         Long parsedCartItemId = parseProductId(cartItemId);
@@ -71,6 +111,13 @@ public class CartTools {
         return cartService.updateCartItemQuantityDetailed(userId, parsedCartItemId, q);
     }
 
+    /**
+     * 删除CartItemDetailed
+     *
+     * @param userId     参数
+     * @param cartItemId 参数
+     * @return 返回值
+     */
     @Tool(description = "删除购物车条目。参数：userId、cartItemId。返回 ApiResponse：success、code、message、data(是否成功)。")
     public ApiResponse<Boolean> deleteCartItemDetailed(Long userId, String cartItemId) {
         Long parsedCartItemId = parseProductId(cartItemId);

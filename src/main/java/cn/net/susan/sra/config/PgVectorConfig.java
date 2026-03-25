@@ -6,6 +6,9 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 
 @Configuration
+/**
+ * 配置类：PgVectorConfig
+ */
 public class PgVectorConfig {
 
     /**
