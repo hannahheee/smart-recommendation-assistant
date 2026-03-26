@@ -460,7 +460,32 @@
             .replaceAll("'", "&#039;");
     }
 
-    function normalizeOrderStatus(rawStatus, statusName) {
+    function normalizeOrderStatus(rawStatus, statusName, orderStatus) {
+        const enumRaw = orderStatus != null ? String(orderStatus).trim() : "";
+        const enumVal = enumRaw && /^\d+$/.test(enumRaw) ? Number(enumRaw) : null;
+        if (enumVal != null) {
+            if (enumVal === 1) {
+                return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
+            }
+            if (enumVal === 2) {
+                return { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" };
+            }
+            if (enumVal === 3) {
+                return { tab: "WAIT_RECEIVE", label: "已发货", color: "#10B981" };
+            }
+            if (enumVal === 4) {
+                return { tab: "FINISHED", label: "已完成", color: "var(--text-secondary)" };
+            }
+            if (enumVal === 5) {
+                return { tab: "ALL", label: "已取消", color: "#EF4444" };
+            }
+            if (enumVal === 6) {
+                return { tab: "ALL", label: "已退货", color: "var(--text-secondary)" };
+            }
+            if (enumVal === 7) {
+                return { tab: "FINISHED", label: "待评价", color: "var(--text-secondary)" };
+            }
+        }
         const s0 = String(rawStatus == null ? "" : rawStatus).trim();
         const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
@@ -553,6 +578,37 @@
     }
 
     let currentUserId = null;
+    let lastOrderDetailSnapshot = null;
+
+    function saveOrderDetailSnapshot(orderCode, order) {
+        const code = String(orderCode || "").trim();
+        if (!code || !order || typeof order !== "object") {
+            return;
+        }
+        const items = extractOrderItems(order);
+        if (!items.length) {
+            return;
+        }
+        lastOrderDetailSnapshot = {
+            orderCode: code,
+            items: items.slice()
+        };
+    }
+
+    function mergeOrderWithSnapshot(orderCode, order) {
+        const code = String(orderCode || "").trim();
+        const base = order && typeof order === "object" ? order : {};
+        const items = extractOrderItems(base);
+        if (items.length) {
+            saveOrderDetailSnapshot(code, base);
+            return base;
+        }
+        const cache = lastOrderDetailSnapshot;
+        if (!cache || cache.orderCode !== code || !Array.isArray(cache.items) || !cache.items.length) {
+            return base;
+        }
+        return { ...base, items: cache.items.slice() };
+    }
 
     async function cancelOrderOnServer(userId, orderNo) {
         if (userId == null) {
@@ -653,7 +709,370 @@
         }
     }
 
-    function buildActionButtonsHtml(statusTab, orderNo) {
+    async function submitOrderReviewOnServer(userId, payload) {
+        if (userId == null) {
+            return { ok: false, message: "请先登录再操作" };
+        }
+        const body = payload && typeof payload === "object" ? payload : {};
+        const code = String(body.tradeCode || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        const score = Number(body.score);
+        if (!Number.isFinite(score) || score < 1 || score > 5) {
+            return { ok: false, message: "评分必须在1~5分" };
+        }
+        try {
+            const resp = await fetch("/api/order/review/submit", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
+                credentials: "include",
+                body: JSON.stringify(body)
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                        : ((json && json.message) ? String(json.message) : "提交评价失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: json.message || "提交评价失败" };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "提交评价失败" };
+        }
+    }
+
+    async function fetchOrderReviewOnServer(userId, orderNo) {
+        if (userId == null) {
+            return { ok: false, message: "请先登录再操作" };
+        }
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        try {
+            const resp = await fetch("/api/order/review/view", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
+                credentials: "include",
+                body: JSON.stringify({ tradeCode: code })
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                        : ((json && json.message) ? String(json.message) : "查看评价失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: [] };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: json.message || "查看评价失败" };
+            }
+            const data = unwrapData(json);
+            return { ok: true, data: Array.isArray(data) ? data : [] };
+        } catch (e) {
+            return { ok: false, message: "查看评价失败" };
+        }
+    }
+
+    function buildOrderReviewDraft(orderNo, detailPayload) {
+        const unwrapped = unwrapOrderDetailPayload(detailPayload);
+        const order = unwrapped && typeof unwrapped === "object" ? unwrapped : {};
+        const tradeCode = String(
+            pickFirstString(order, ["tradeCode", "orderCode", "code", "orderNo", "orderSn", "sn"]) || orderNo || ""
+        ).trim();
+        const itemReviews = extractOrderItems(order).map(it => ({
+            productId: pickFirstString(it, ["productId", "skuId", "id"]) || "",
+            skuId: pickFirstString(it, ["skuId", "skuCode", "skuSn"]) || "",
+            productName: pickFirstString(it, ["productName", "skuName", "name", "title"]) || "商品",
+            model: pickFirstString(it, ["model", "skuSpec", "spec", "attr", "attrs", "spData"]) || "",
+            coverUrl: pickFirstString(it, ["coverUrl", "cover", "image", "img", "pic", "productPic"]) || "",
+            score: 5,
+            content: "商品符合描述，体验不错。"
+        }));
+        return {
+            tradeCode,
+            score: 5,
+            content: "物流及时，包装完好，整体满意。",
+            anonymous: false,
+            itemReviews
+        };
+    }
+
+    function syncReviewStars(container, score) {
+        if (!container) {
+            return;
+        }
+        const raw = Number(score);
+        const value = Number.isFinite(raw) ? Math.max(1, Math.min(5, raw)) : 5;
+        container.dataset.value = String(value);
+        container.querySelectorAll("button[data-score]").forEach(btn => {
+            const n = Number(btn.dataset.score);
+            const active = Number.isFinite(n) && n <= value;
+            btn.style.color = active ? "#F59E0B" : "#D1D5DB";
+        });
+    }
+
+    function bindReviewStars(container, initial, onChange) {
+        if (!container) {
+            return;
+        }
+        syncReviewStars(container, initial);
+        container.querySelectorAll("button[data-score]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const n = Number(btn.dataset.score);
+                if (!Number.isFinite(n)) {
+                    return;
+                }
+                syncReviewStars(container, n);
+                if (typeof onChange === "function") {
+                    onChange(n);
+                }
+            });
+        });
+    }
+
+    function removeOrderReviewPanel() {
+        const panel = document.getElementById("orderReviewPanel");
+        if (panel) {
+            panel.remove();
+        }
+    }
+
+    function removeOrderReviewViewPanel() {
+        const panel = document.getElementById("orderReviewViewPanel");
+        if (panel) {
+            panel.remove();
+        }
+    }
+
+    function showOrderReviewViewPanel(orderNo, comments) {
+        removeOrderReviewViewPanel();
+        const list = Array.isArray(comments) ? comments : [];
+        const panel = document.createElement("div");
+        panel.id = "orderReviewViewPanel";
+        panel.style.position = "fixed";
+        panel.style.inset = "0";
+        panel.style.background = "rgba(15,23,42,0.48)";
+        panel.style.zIndex = "1200";
+        panel.style.display = "flex";
+        panel.style.alignItems = "center";
+        panel.style.justifyContent = "center";
+        panel.style.padding = "1rem";
+        const rowsHtml = list.length
+            ? list.map(item => {
+                const productName = String((item && item.productName) || "商品");
+                const model = String((item && item.model) || "");
+                const coverUrl = String((item && item.coverUrl) || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80");
+                const commentContent = String((item && item.commentContent) || "");
+                const rawRating = Number(item && item.rating);
+                const rating = Number.isFinite(rawRating) ? Math.max(1, Math.min(5, rawRating)) : 5;
+                const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
+                return `
+                    <div style="border:1px solid var(--border-color); border-radius:0.8rem; padding:0.75rem; background:#fff;">
+                        <div style="display:flex; gap:0.65rem; align-items:center;">
+                            <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(productName)}" style="width:48px; height:48px; border-radius:0.65rem; object-fit:cover;">
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-weight:800; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(productName)}</div>
+                                <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(model || "默认规格")}</div>
+                            </div>
+                        </div>
+                        <div style="margin-top:0.55rem; color:#D97706; font-size:0.9rem; font-weight:700; letter-spacing:0.06rem;">${escapeHtml(stars)}</div>
+                        <div style="margin-top:0.45rem; color:var(--text-primary); font-size:0.9rem; line-height:1.45;">${escapeHtml(commentContent || "用户未填写评价内容")}</div>
+                    </div>
+                `;
+            }).join("")
+            : '<div style="padding:0.9rem; border:1px solid var(--border-color); border-radius:0.8rem; color:var(--text-secondary);">该订单暂无评价记录。</div>';
+        panel.innerHTML = `
+            <div style="width:min(860px, 100%); max-height:90vh; overflow:auto; background:#fff; border-radius:1rem; border:1px solid #E5E7EB; box-shadow:0 24px 60px rgba(15,23,42,0.28);">
+                <div style="padding:0.9rem 1rem; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:0.6rem;">
+                    <div>
+                        <div style="font-size:1.05rem; font-weight:900; color:var(--text-primary);">订单评价详情</div>
+                        <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem;">订单号：${escapeHtml(orderNo)}</div>
+                    </div>
+                    <button type="button" data-action="close-panel" style="border:none; background:transparent; font-size:1.1rem; color:var(--text-secondary); cursor:pointer;">✕</button>
+                </div>
+                <div style="padding:1rem; display:flex; flex-direction:column; gap:0.6rem;">
+                    ${rowsHtml}
+                </div>
+            </div>
+        `;
+        document.body.appendChild(panel);
+        const close = () => removeOrderReviewViewPanel();
+        const closeBtn = panel.querySelector('button[data-action="close-panel"]');
+        if (closeBtn) {
+            closeBtn.addEventListener("click", close);
+        }
+        panel.addEventListener("click", e => {
+            if (e.target === panel) {
+                close();
+            }
+        });
+    }
+
+    function showOrderReviewPanel(orderNo, detailPayload) {
+        removeOrderReviewPanel();
+        const draft = buildOrderReviewDraft(orderNo, detailPayload);
+        const panel = document.createElement("div");
+        panel.id = "orderReviewPanel";
+        panel.style.position = "fixed";
+        panel.style.inset = "0";
+        panel.style.background = "rgba(15,23,42,0.48)";
+        panel.style.zIndex = "1200";
+        panel.style.display = "flex";
+        panel.style.alignItems = "center";
+        panel.style.justifyContent = "center";
+        panel.style.padding = "1rem";
+        const itemsHtml = draft.itemReviews.length
+            ? draft.itemReviews.map((item, index) => `
+                <div style="border:1px solid var(--border-color); border-radius:0.8rem; padding:0.7rem; background:#fff;">
+                    <div style="display:flex; gap:0.6rem; align-items:center;">
+                        <img src="${escapeHtml(item.coverUrl || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80")}" alt="${escapeHtml(item.productName)}" style="width:46px; height:46px; border-radius:0.65rem; object-fit:cover;">
+                        <div style="min-width:0; flex:1;">
+                            <div style="font-weight:800; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.productName)}</div>
+                            <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.model || "默认规格")}</div>
+                        </div>
+                    </div>
+                    <div style="margin-top:0.5rem; display:flex; align-items:center; gap:0.45rem;">
+                        <div style="font-size:0.82rem; color:var(--text-secondary); min-width:4.2rem;">商品评分</div>
+                        <div data-item-stars="${index}" data-value="5" style="display:flex; gap:0.15rem;">
+                            <button type="button" data-score="1" style="border:none; background:transparent; font-size:1.02rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="2" style="border:none; background:transparent; font-size:1.02rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="3" style="border:none; background:transparent; font-size:1.02rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="4" style="border:none; background:transparent; font-size:1.02rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="5" style="border:none; background:transparent; font-size:1.02rem; color:#F59E0B; cursor:pointer;">★</button>
+                        </div>
+                    </div>
+                    <textarea data-item-content="${index}" maxlength="150" style="margin-top:0.5rem; width:100%; min-height:64px; border:1px solid var(--border-color); border-radius:0.65rem; padding:0.58rem; resize:vertical;">${escapeHtml(item.content)}</textarea>
+                </div>
+            `).join("")
+            : '<div style="padding:0.8rem; border:1px solid var(--border-color); border-radius:0.8rem; color:var(--text-secondary);">未识别到商品明细，将按订单整体评价提交。</div>';
+        panel.innerHTML = `
+            <div style="width:min(860px, 100%); max-height:90vh; overflow:auto; background:#fff; border-radius:1rem; border:1px solid #E5E7EB; box-shadow:0 24px 60px rgba(15,23,42,0.28);">
+                <div style="padding:0.9rem 1rem; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:0.6rem;">
+                    <div>
+                        <div style="font-size:1.05rem; font-weight:900; color:var(--text-primary);">订单商品评价</div>
+                        <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem;">订单号：${escapeHtml(draft.tradeCode || orderNo)}</div>
+                    </div>
+                    <button type="button" data-action="close-panel" style="border:none; background:transparent; font-size:1.1rem; color:var(--text-secondary); cursor:pointer;">✕</button>
+                </div>
+                <div style="padding:1rem;">
+                    <div style="display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+                        <div style="font-size:0.9rem; color:var(--text-secondary); min-width:5rem;">综合评分</div>
+                        <div data-overall-stars data-value="5" style="display:flex; gap:0.18rem;">
+                            <button type="button" data-score="1" style="border:none; background:transparent; font-size:1.15rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="2" style="border:none; background:transparent; font-size:1.15rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="3" style="border:none; background:transparent; font-size:1.15rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="4" style="border:none; background:transparent; font-size:1.15rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="5" style="border:none; background:transparent; font-size:1.15rem; color:#F59E0B; cursor:pointer;">★</button>
+                        </div>
+                        <div data-overall-label style="font-size:0.84rem; color:#D97706; font-weight:700;">5分（非常满意）</div>
+                    </div>
+                    <textarea data-overall-content maxlength="200" style="margin-top:0.75rem; width:100%; min-height:84px; border:1px solid var(--border-color); border-radius:0.7rem; padding:0.68rem; resize:vertical;">${escapeHtml(draft.content)}</textarea>
+                    <label style="margin-top:0.55rem; display:inline-flex; align-items:center; gap:0.45rem; color:var(--text-secondary); font-size:0.86rem; cursor:pointer;">
+                        <input data-anonymous-switch type="checkbox" style="width:0.95rem; height:0.95rem;">
+                        匿名评价
+                    </label>
+                    <div style="margin-top:0.75rem; font-weight:800; color:var(--text-primary);">商品维度评价</div>
+                    <div style="margin-top:0.55rem; display:flex; flex-direction:column; gap:0.55rem;">
+                        ${itemsHtml}
+                    </div>
+                </div>
+                <div style="padding:0.9rem 1rem; border-top:1px solid var(--border-color); display:flex; justify-content:flex-end; gap:0.55rem;">
+                    <button type="button" data-action="cancel-submit" style="padding:0.5rem 0.95rem; border-radius:0.75rem; border:1px solid var(--border-color); background:#fff; color:var(--text-secondary); font-weight:700; cursor:pointer;">取消</button>
+                    <button type="button" data-action="submit-review" style="padding:0.5rem 1rem; border-radius:0.75rem; border:1px solid #4F46E5; background:#4F46E5; color:#fff; font-weight:800; cursor:pointer;">提交评价</button>
+                </div>
+            </div>
+        `;
+        document.body.appendChild(panel);
+        const labels = {
+            1: "1分（很不满意）",
+            2: "2分（不太满意）",
+            3: "3分（一般）",
+            4: "4分（比较满意）",
+            5: "5分（非常满意）"
+        };
+        let overallScore = 5;
+        const overallStars = panel.querySelector("[data-overall-stars]");
+        const overallLabel = panel.querySelector("[data-overall-label]");
+        bindReviewStars(overallStars, 5, score => {
+            overallScore = score;
+            if (overallLabel) {
+                overallLabel.textContent = labels[score] || labels[5];
+            }
+        });
+        panel.querySelectorAll("[data-item-stars]").forEach(starWrap => {
+            bindReviewStars(starWrap, Number(starWrap.dataset.value || "5"), () => {});
+        });
+        const close = () => removeOrderReviewPanel();
+        const closeBtn = panel.querySelector('button[data-action="close-panel"]');
+        const cancelBtn = panel.querySelector('button[data-action="cancel-submit"]');
+        if (closeBtn) {
+            closeBtn.addEventListener("click", close);
+        }
+        if (cancelBtn) {
+            cancelBtn.addEventListener("click", close);
+        }
+        panel.addEventListener("click", e => {
+            if (e.target === panel) {
+                close();
+            }
+        });
+        const submitBtn = panel.querySelector('button[data-action="submit-review"]');
+        if (!submitBtn) {
+            return;
+        }
+        submitBtn.addEventListener("click", async () => {
+            const overallContent = panel.querySelector("textarea[data-overall-content]");
+            const anonymousEl = panel.querySelector("input[data-anonymous-switch]");
+            const itemReviews = [];
+            panel.querySelectorAll("[data-item-stars]").forEach((starWrap, index) => {
+                const item = draft.itemReviews[index];
+                if (!item) {
+                    return;
+                }
+                const contentEl = panel.querySelector(`textarea[data-item-content="${index}"]`);
+                itemReviews.push({
+                    productId: item.productId || "",
+                    skuId: item.skuId || "",
+                    score: Number(starWrap.dataset.value || "5"),
+                    content: contentEl ? String(contentEl.value || "").trim() : ""
+                });
+            });
+            const payload = {
+                tradeCode: draft.tradeCode || orderNo,
+                score: Math.max(1, Math.min(5, Number(overallScore) || 5)),
+                content: overallContent ? String(overallContent.value || "").trim() : "",
+                anonymous: !!(anonymousEl && anonymousEl.checked),
+                images: [],
+                itemReviews
+            };
+            submitBtn.disabled = true;
+            submitBtn.textContent = "提交中...";
+            const result = await submitOrderReviewOnServer(currentUserId, payload);
+            if (!result || !result.ok) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "提交评价";
+                alert(result && result.message ? result.message : "提交评价失败");
+                return;
+            }
+            alert("评价提交成功，感谢你的反馈！");
+            close();
+            const refresh = await fetchOrderDetailFromMall(payload.tradeCode || orderNo);
+            renderOrderDetail(refresh && refresh.ok ? refresh.data : (refresh ? refresh.raw : null));
+        });
+    }
+
+    function buildActionButtonsHtml(statusInfo, orderNo) {
+        const st = statusInfo && typeof statusInfo === "object" ? statusInfo : { tab: String(statusInfo || ""), label: "" };
+        const statusTab = String(st.tab || "");
+        const statusLabel = String(st.label || "");
         const code = String(orderNo || "").trim();
         if (!code) {
             return "";
@@ -663,7 +1082,7 @@
         const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
 
         const buttons = [];
-        if (statusTab === "WAIT_PAY" || statusTab === "WAIT_DELIVERY") {
+        if (statusTab === "WAIT_PAY" || (statusTab === "WAIT_DELIVERY" && !statusLabel.includes("已支付"))) {
             buttons.push(`<button type="button" data-action="cancel" style="${dangerBtnStyle}">取消订单</button>`);
         }
         if (statusTab === "WAIT_RECEIVE") {
@@ -671,7 +1090,11 @@
             buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (statusTab === "FINISHED") {
-            buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            if (statusLabel.includes("已评价")) {
+                buttons.push(`<button type="button" data-action="viewReview" style="${primaryBtnStyle}">查看评价</button>`);
+            } else {
+                buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            }
             buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (!buttons.length) {
@@ -695,7 +1118,9 @@
         }
 
         const unwrapped = unwrapOrderDetailPayload(payload);
-        const order = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const rawOrder = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const snapshotCode = pickFirstString(rawOrder, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || pickFirstString(rawOrder, ["orderId", "id"]);
+        const order = mergeOrderWithSnapshot(snapshotCode, rawOrder);
         if (order && typeof order === "object") {
             const hasErrorCode = order.code !== undefined && order.code !== null;
             const hasErrorMessage = typeof order.message === "string" && order.message.trim();
@@ -715,8 +1140,9 @@
         const orderOpsCode = pickFirstString(order, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || orderNo;
         const createdAt = pickFirstString(order, ["createTime", "createdAt", "createAt", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "createAt", "orderTime"]);
         const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
-        const statusCode = pickFirstString(order, ["status", "orderStatus", "state"]);
-        const st = normalizeOrderStatus(statusCode, statusName);
+        const statusCode = pickFirstString(order, ["status", "state"]);
+        const orderStatus = pickFirstNumber(order, ["orderStatus"]) ?? pickFirstString(order, ["orderStatus"]);
+        const st = normalizeOrderStatus(statusCode, statusName, orderStatus);
         const totalAmount = pickFirstNumber(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
         const payType = pickFirstString(order, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
         const receiverName = pickFirstString(order, ["receiverName", "consignee", "name"]);
@@ -778,7 +1204,8 @@
                         <i class="fa-solid fa-circle" style="font-size:0.55rem;"></i>
                         <span>${escapeHtml(st.label)}</span>
                     </div>
-                    <div style="margin-top:0.45rem; font-size:0.85rem; color:var(--text-secondary);">${escapeHtml(payType)}</div>
+                    <div style="margin-top:0.45rem; font-size:0.85rem; color:var(--text-secondary);">订单状态：${escapeHtml(st.label)}</div>
+                    <div style="margin-top:0.25rem; font-size:0.85rem; color:var(--text-secondary);">${escapeHtml(payType)}</div>
                     <div style="margin-top:0.25rem; font-size:1.2rem; font-weight:900; color:var(--text-primary);">${escapeHtml(formatMoney(totalAmount))}</div>
                 </div>
             </div>
@@ -789,7 +1216,7 @@
             </div>
 
             ${receiverHtml}
-            ${buildActionButtonsHtml(st.tab, orderOpsCode)}
+            ${buildActionButtonsHtml(st, orderOpsCode)}
         `;
 
         wrap.querySelectorAll("button[data-action]").forEach(btn => {
@@ -818,7 +1245,28 @@
                     return;
                 }
                 if (action === "review") {
-                    alert("评价功能待接入：可在订单服务侧补齐评价接口后再对接");
+                    btn.disabled = true;
+                    btn.textContent = "加载评价...";
+                    const reviewDetail = await fetchOrderDetailFromMall(orderOpsCode);
+                    const reviewPayload = reviewDetail && reviewDetail.ok
+                        ? mergeOrderWithSnapshot(orderOpsCode, unwrapOrderDetailPayload(reviewDetail.data))
+                        : order;
+                    showOrderReviewPanel(orderOpsCode, reviewPayload);
+                    btn.disabled = false;
+                    btn.textContent = "评价";
+                    return;
+                }
+                if (action === "viewReview") {
+                    btn.disabled = true;
+                    btn.textContent = "加载中...";
+                    const reviewResult = await fetchOrderReviewOnServer(currentUserId, orderOpsCode);
+                    if (!reviewResult || !reviewResult.ok) {
+                        alert(reviewResult && reviewResult.message ? reviewResult.message : "查看评价失败");
+                    } else {
+                        showOrderReviewViewPanel(orderOpsCode, Array.isArray(reviewResult.data) ? reviewResult.data : []);
+                    }
+                    btn.disabled = false;
+                    btn.textContent = "查看评价";
                     return;
                 }
                 if (action === "afterSale") {

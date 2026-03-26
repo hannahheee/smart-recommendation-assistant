@@ -94,6 +94,36 @@ public class OrderController {
     }
 
     /**
+     * 执行 submitReview
+     *
+     * @param req 参数
+     * @return 返回值
+     */
+    @PostMapping("/review/submit")
+    public ApiResponse<Object> submitReview(@Valid @RequestBody OrderOperateDTO req) {
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        AssertUtil.hasText(tradeCode, HttpStatus.OK, "INVALID_TRADE_CODE", "订单编码不能为空");
+        Integer score = req != null ? req.getScore() : null;
+        AssertUtil.notNull(score, HttpStatus.OK, "INVALID_REVIEW_SCORE", "评分不能为空");
+        return orderService.submitOrderReview(
+                UserContextHolder.getUserId(),
+                tradeCode,
+                score,
+                req.getContent(),
+                req.getAnonymous(),
+                req.getImages(),
+                req.getItemReviews()
+        );
+    }
+
+    @PostMapping("/review/view")
+    public ApiResponse<Object> viewReview(@Valid @RequestBody OrderOperateDTO req) {
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        AssertUtil.hasText(tradeCode, HttpStatus.OK, "INVALID_TRADE_CODE", "订单编码不能为空");
+        return orderService.viewOrderReview(UserContextHolder.getUserId(), tradeCode);
+    }
+
+    /**
      * 执行 mockPaySuccess
      *
      * @param req 参数

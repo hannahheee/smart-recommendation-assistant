@@ -13,12 +13,11 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 import org.springframework.web.servlet.HandlerInterceptor;
-import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.AntPathMatcher;
 
@@ -28,7 +27,7 @@ public class UserContextInterceptor implements HandlerInterceptor {
     private final ObjectMapper objectMapper;
     @Autowired(required = false)
     private AuthProperties authProperties;
-    @Autowired
+    @Autowired(required = false)
     private ObjectProvider<MallUserClient> mallUserClientProvider;
 
     public UserContextInterceptor(ObjectMapper objectMapper) {
@@ -45,7 +44,7 @@ public class UserContextInterceptor implements HandlerInterceptor {
         Long userId = resolveCurrentUserId(request);
         AssertUtil.state(userId != null && userId > 0, HttpStatus.UNAUTHORIZED, "UNAUTHORIZED", "未登录或登录信息失效");
         String token = readBearerToken(request);
-        String nickname = fetchNickname(userId);
+        String nickname = resolveNickname(request, token);
         UserContextHolder.set(UserContext.builder().userId(userId).nickname(nickname).token(token).build());
         return true;
     }
@@ -55,21 +54,77 @@ public class UserContextInterceptor implements HandlerInterceptor {
         UserContextHolder.clear();
     }
 
-    private String fetchNickname(Long userId) {
+    private String resolveNickname(HttpServletRequest request, String token) {
+        String fromHeader = firstNonBlank(
+                request != null ? request.getHeader("X-User-Nickname") : null,
+                request != null ? request.getHeader("X-User-Name") : null,
+                request != null ? request.getHeader("X-Nickname") : null
+        );
+        if (StringUtils.hasText(fromHeader)) {
+            return fromHeader.trim();
+        }
+        String fromJwt = parseStringClaimFromJwt(token, List.of("nickname", "nickName", "username", "userName", "name"));
+        if (StringUtils.hasText(fromJwt)) {
+            return fromJwt;
+        }
+        return fetchNicknameFromRemote();
+    }
+
+    private String fetchNicknameFromRemote() {
         try {
             MallUserClient client = mallUserClientProvider != null ? mallUserClientProvider.getIfAvailable() : null;
             if (client == null) {
                 return null;
             }
-            Map<String, Object> profile = client.getProfile(userId);
-            if (profile == null || profile.isEmpty()) {
+            Map<String, Object> body = client.getCurrentUserInfo();
+            if (body == null || body.isEmpty()) {
                 return null;
             }
-            Object v = profile.get("nickname");
-            return v != null ? String.valueOf(v) : null;
+            Object dataObj = body.get("data");
+            if (dataObj instanceof Map<?, ?> dataMap) {
+                String nested = firstNonBlank(
+                        objectToString(dataMap.get("nickName")),
+                        objectToString(dataMap.get("nickname")),
+                        objectToString(dataMap.get("userName")),
+                        objectToString(dataMap.get("username")),
+                        objectToString(dataMap.get("name")),
+                        objectToString(dataMap.get("realName"))
+                );
+                if (StringUtils.hasText(nested)) {
+                    return nested;
+                }
+            }
+            return firstNonBlank(
+                    objectToString(body.get("nickName")),
+                    objectToString(body.get("nickname")),
+                    objectToString(body.get("userName")),
+                    objectToString(body.get("username")),
+                    objectToString(body.get("name")),
+                    objectToString(body.get("realName"))
+            );
         } catch (Exception e) {
             return null;
         }
+    }
+
+    private String objectToString(Object raw) {
+        if (raw == null) {
+            return null;
+        }
+        String text = String.valueOf(raw);
+        return StringUtils.hasText(text) ? text.trim() : null;
+    }
+
+    private String firstNonBlank(String... values) {
+        if (values == null || values.length == 0) {
+            return null;
+        }
+        for (String value : values) {
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
     }
 
     private Long resolveCurrentUserId(HttpServletRequest request) {
@@ -130,6 +185,46 @@ public class UserContextInterceptor implements HandlerInterceptor {
     }
 
     private Long parseUserIdFromJwt(String token) {
+        JsonNode payload = parseJwtPayload(token);
+        if (payload == null || payload.isNull()) {
+            return null;
+        }
+        for (String key : List.of("userId", "uid", "id", "sub")) {
+            JsonNode node = payload.get(key);
+            if (node == null || node.isNull()) {
+                continue;
+            }
+            String raw = node.isNumber() ? node.asText() : node.asText(null);
+            Long id = parseLongOrNull(raw);
+            if (id != null) {
+                return id;
+            }
+        }
+        return null;
+    }
+
+    private String parseStringClaimFromJwt(String token, List<String> keys) {
+        JsonNode payload = parseJwtPayload(token);
+        if (payload == null || payload.isNull() || keys == null || keys.isEmpty()) {
+            return null;
+        }
+        for (String key : keys) {
+            if (!StringUtils.hasText(key)) {
+                continue;
+            }
+            JsonNode node = payload.get(key);
+            if (node == null || node.isNull()) {
+                continue;
+            }
+            String value = node.asText(null);
+            if (StringUtils.hasText(value)) {
+                return value.trim();
+            }
+        }
+        return null;
+    }
+
+    private JsonNode parseJwtPayload(String token) {
         String jwt = token != null ? token.trim() : "";
         String[] parts = jwt.split("\\.");
         if (parts.length != 3) {
@@ -145,19 +240,7 @@ public class UserContextInterceptor implements HandlerInterceptor {
             return null;
         }
         try {
-            JsonNode payload = objectMapper.readTree(payloadRaw);
-            for (String key : List.of("userId", "uid", "id", "sub")) {
-                JsonNode node = payload != null ? payload.get(key) : null;
-                if (node == null || node.isNull()) {
-                    continue;
-                }
-                String raw = node.isNumber() ? node.asText() : node.asText(null);
-                Long id = parseLongOrNull(raw);
-                if (id != null) {
-                    return id;
-                }
-            }
-            return null;
+            return objectMapper.readTree(payloadRaw);
         } catch (Exception e) {
             return null;
         }

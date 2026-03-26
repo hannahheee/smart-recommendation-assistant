@@ -476,7 +476,32 @@
             .replaceAll("'", "&#039;");
     }
 
-    function normalizeOrderStatus(rawStatus, statusName) {
+    function normalizeOrderStatus(rawStatus, statusName, orderStatus) {
+        const enumRaw = orderStatus != null ? String(orderStatus).trim() : "";
+        const enumVal = enumRaw && /^\d+$/.test(enumRaw) ? Number(enumRaw) : null;
+        if (enumVal != null) {
+            if (enumVal === 1) {
+                return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
+            }
+            if (enumVal === 2) {
+                return { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" };
+            }
+            if (enumVal === 3) {
+                return { tab: "WAIT_RECEIVE", label: "已发货", color: "#10B981" };
+            }
+            if (enumVal === 4) {
+                return { tab: "FINISHED", label: "已完成", color: "var(--text-secondary)" };
+            }
+            if (enumVal === 5) {
+                return { tab: "ALL", label: "已取消", color: "#EF4444" };
+            }
+            if (enumVal === 6) {
+                return { tab: "ALL", label: "已退货", color: "var(--text-secondary)" };
+            }
+            if (enumVal === 7) {
+                return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" };
+            }
+        }
         const s0 = String(rawStatus == null ? "" : rawStatus).trim();
         const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
@@ -610,8 +635,9 @@
         const filtered = activeTab && activeTab !== "ALL"
             ? all.filter(o => {
                 const statusRaw = pickFirstString(o, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
-                const statusCode = pickFirstString(o, ["status", "orderStatus", "state"]);
-                const st = normalizeOrderStatus(statusCode, statusRaw);
+                const statusCode = pickFirstString(o, ["status", "state"]);
+                const orderStatus = pickFirstNumber(o, ["orderStatus"]) ?? pickFirstString(o, ["orderStatus"]);
+                const st = normalizeOrderStatus(statusCode, statusRaw, orderStatus);
                 return st.tab === activeTab;
             })
             : all;
@@ -632,8 +658,9 @@
             const orderNo = rawOrderCode || rawOrderId || "—";
             const createdAt = pickFirstString(order, ["createTime", "createdTime", "createAt", "createdAt", "payTime", "orderTime"]) || pickFirstNumber(order, ["createTime", "createdAt", "orderTime"]);
             const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
-            const statusCode = pickFirstString(order, ["status", "orderStatus", "state"]);
-            const st = normalizeOrderStatus(statusCode, statusName);
+            const statusCode = pickFirstString(order, ["status", "state"]);
+            const orderStatus = pickFirstNumber(order, ["orderStatus"]) ?? pickFirstString(order, ["orderStatus"]);
+            const st = normalizeOrderStatus(statusCode, statusName, orderStatus);
 
             const totalAmount = pickFirstNumber(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
             const payType = pickFirstString(order, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";

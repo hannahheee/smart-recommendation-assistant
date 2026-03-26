@@ -81,7 +81,7 @@ spring:
           shoppingCartFeignClient:
             url: http://localhost:8023
           userFeignClient:
-            url: http://localhost:8024 # 假设用户服务运行在 8024 端口，请根据实际情况修改
+            url: ${SUSAN_MALL_USER_BASE_URL:${SUSAN_MALL_GATEWAY_BASE_URL:http://localhost:8020}}
           orderFeignClient:
             url: ${SUSAN_MALL_GATEWAY_BASE_URL:http://localhost:8020}
 #          # 保留服务名配置以防万一

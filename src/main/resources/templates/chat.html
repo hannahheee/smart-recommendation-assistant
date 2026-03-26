@@ -514,6 +514,22 @@
                 }
                 return;
             }
+            if (kind === "order-review") {
+                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
+                const detailPayload = payload.detailPayload && typeof payload.detailPayload === "object" ? payload.detailPayload : null;
+                if (orderCode) {
+                    renderOrderReviewComposerInChat(orderCode, detailPayload, { persist: false, createdAt });
+                }
+                return;
+            }
+            if (kind === "order-review-view") {
+                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
+                const comments = Array.isArray(payload.comments) ? payload.comments : [];
+                if (orderCode) {
+                    renderOrderReviewViewInChat(orderCode, comments, { persist: false, createdAt });
+                }
+                return;
+            }
             if (kind === "order-submitted") {
                 addMessage(text || "下单成功。", "ai", { persist: false, createdAt });
                 return;
@@ -1136,6 +1152,7 @@
 
     let chatSessionId = null;
     const chatOrderStatusOverrides = new Map();
+    const chatOrderDetailItemsCache = new Map();
 
     function setChatOrderStatusOverride(orderCode, status) {
         const code = String(orderCode || "").trim();
@@ -1199,6 +1216,29 @@
             return null;
         }
         return v.status || null;
+    }
+
+    function getOrderDetailCode(order) {
+        const base = order && typeof order === "object" ? order : {};
+        return pickFirstString(base, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || pickFirstString(base, ["orderId", "id"]) || "";
+    }
+
+    function mergeChatOrderDetailItems(order) {
+        const base = order && typeof order === "object" ? order : {};
+        const code = String(getOrderDetailCode(base) || "").trim();
+        if (!code) {
+            return base;
+        }
+        const items = extractOrderItems(base);
+        if (items.length) {
+            chatOrderDetailItemsCache.set(code, items.slice());
+            return base;
+        }
+        const cached = chatOrderDetailItemsCache.get(code);
+        if (!Array.isArray(cached) || !cached.length) {
+            return base;
+        }
+        return { ...base, items: cached.slice() };
     }
     async function sendMessageFromText(text, meta) {
         const normalized = String(text || "").trim();
@@ -1647,9 +1687,6 @@
         if (!s) {
             return false;
         }
-        if (!s.includes("订单")) {
-            return false;
-        }
         if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
             return false;
         }
@@ -1661,13 +1698,49 @@
         if (!s) {
             return false;
         }
-        if (!s.includes("订单")) {
+        if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
+            return false;
+        }
+        return s.includes("售后") || s.includes("退货") || s.includes("退款");
+    }
+
+    function isOrderReviewChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s.includes("提交") || s.includes("发布") || s.includes("发表")) {
             return false;
         }
         if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
             return false;
         }
-        return s.includes("售后") || s.includes("退货") || s.includes("退款");
+        if (s === "评价" || s === "去评价" || s === "写评价" || s === "评论" || s === "去评论") {
+            return true;
+        }
+        return s.includes("评价") || s.includes("评论") || s.includes("打分") || s.includes("评分");
+    }
+
+    function isOrderReviewSubmitChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示")) {
+            return false;
+        }
+        return (s.includes("提交") || s.includes("发布") || s.includes("发表")) && (s.includes("评价") || s.includes("评论") || s.includes("打分") || s.includes("评分"));
+    }
+
+    function isOrderReviewViewChatIntent(text) {
+        const s = normalizeChatTextForIntent(text);
+        if (!s) {
+            return false;
+        }
+        if (!(s.includes("评价") || s.includes("评论"))) {
+            return false;
+        }
+        return s.includes("查看") || s.includes("查询") || s.includes("展示") || s.includes("显示");
     }
 
     function isOrderPayChatIntent(text) {
@@ -1938,8 +2011,11 @@
         const isCancel = isOrderCancelChatIntent(text);
         const isReceive = isOrderReceiveChatIntent(text);
         const isAfterSale = isOrderAfterSaleChatIntent(text);
+        const isReview = isOrderReviewChatIntent(text);
+        const isReviewSubmit = isOrderReviewSubmitChatIntent(text);
+        const isReviewView = isOrderReviewViewChatIntent(text);
         const isPay = isOrderPayChatIntent(text);
-        if (!isDetail && !isQuery && !isCancel && !isReceive && !isAfterSale && !isPay) {
+        if (!isDetail && !isQuery && !isCancel && !isReceive && !isAfterSale && !isReview && !isReviewSubmit && !isReviewView && !isPay) {
             return false;
         }
         addMessage(String(text || ""), "user", { appendToServer: true });
@@ -2067,6 +2143,59 @@
             } finally {
                 removeTypingIndicator();
             }
+            return true;
+        }
+        if (isReviewSubmit) {
+            const wrap = document.querySelector('.message.ai[data-chat-kind="order-review"]');
+            const submitBtn = wrap ? wrap.querySelector('button[data-action="review-submit"]') : null;
+            if (!submitBtn) {
+                addMessage("还没有可提交的评价内容，请先输入“评价”或点击评价按钮填写后再提交。", "ai", { appendToServer: true });
+                return true;
+            }
+            if (submitBtn.disabled) {
+                addMessage("正在提交评价，请稍候。", "ai", { appendToServer: true });
+                return true;
+            }
+            submitBtn.click();
+            return true;
+        }
+        if (isReviewView) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
+            if (!code) {
+                addMessage("未找到可查看评价的订单，请先打开订单详情或提供订单号，例如：查看评价 202401011234", "ai", { appendToServer: true });
+                return true;
+            }
+            addTypingIndicator();
+            let result;
+            try {
+                result = await fetchOrderReviewOnServer(currentUserId, code);
+            } finally {
+                removeTypingIndicator();
+            }
+            if (!result || !result.ok) {
+                addMessage(result && result.message ? String(result.message) : "查看评价失败", "ai", { appendToServer: true });
+                return true;
+            }
+            renderOrderReviewViewInChat(code, Array.isArray(result.data) ? result.data : [], { createdAt: new Date().toISOString(), persist: true });
+            return true;
+        }
+        if (isReview) {
+            const explicitCode = extractOrderCodeFromText(text);
+            const code = explicitCode || pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
+            if (!code) {
+                addMessage("未找到可评价的订单，请先打开订单详情或提供订单号，例如：评价 202401011234", "ai", { appendToServer: true });
+                return true;
+            }
+            addTypingIndicator();
+            let detailResult;
+            try {
+                detailResult = await fetchOrderDetailFromMall(code);
+            } finally {
+                removeTypingIndicator();
+            }
+            const detailPayload = detailResult && detailResult.ok ? detailResult.data : null;
+            renderOrderReviewComposerInChat(code, detailPayload, { createdAt: new Date().toISOString(), persist: true });
             return true;
         }
         if (isPay) {
@@ -3116,40 +3245,97 @@
         return formatInZone(d);
     }
 
-    function normalizeOrderStatus(rawStatus, statusName) {
+    function getOrderStatusRank(status) {
+        const st = status && typeof status === "object" ? status : null;
+        const tab = st ? String(st.tab || "").toUpperCase() : "";
+        const label = st ? String(st.label || "").toLowerCase() : "";
+        if (label.includes("取消")) {
+            return 100;
+        }
+        if (label.includes("退货")) {
+            return 90;
+        }
+        if (label.includes("已评价")) {
+            return 70;
+        }
+        if (label.includes("待评价")) {
+            return 45;
+        }
+        if (label.includes("完成") || label.includes("成功") || tab === "FINISHED") {
+            return 40;
+        }
+        if (label.includes("发货") || label.includes("收货") || tab === "WAIT_RECEIVE") {
+            return 30;
+        }
+        if (label.includes("支付") || tab === "WAIT_DELIVERY") {
+            return 20;
+        }
+        if (label.includes("下单") || label.includes("待付款") || tab === "WAIT_PAY") {
+            return 10;
+        }
+        return 0;
+    }
+
+    function normalizeOrderStatus(rawStatus, statusName, orderStatus) {
+        const enumRaw = orderStatus != null ? String(orderStatus).trim() : "";
+        const enumVal = enumRaw && /^\d+$/.test(enumRaw) ? Number(enumRaw) : null;
+        if (enumVal != null) {
+            if (enumVal === 1) {
+                return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)", rank: 10 };
+            }
+            if (enumVal === 2) {
+                return { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6", rank: 20 };
+            }
+            if (enumVal === 3) {
+                return { tab: "WAIT_RECEIVE", label: "已发货", color: "#10B981", rank: 30 };
+            }
+            if (enumVal === 4) {
+                return { tab: "FINISHED", label: "已完成", color: "var(--text-secondary)", rank: 40 };
+            }
+            if (enumVal === 5) {
+                return { tab: "ALL", label: "已取消", color: "#EF4444", rank: 100 };
+            }
+            if (enumVal === 6) {
+                return { tab: "ALL", label: "已退货", color: "var(--text-secondary)", rank: 90 };
+            }
+            if (enumVal === 7) {
+                return { tab: "FINISHED", label: "待评价", color: "var(--text-secondary)", rank: 45 };
+            }
+        }
         const s0 = String(rawStatus == null ? "" : rawStatus).trim();
         const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
         if (!s) {
-            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)", rank: 10 };
         }
         if (s.includes("已支付") || s.includes("paid") || s.includes("pay_success")) {
-            return { tab: "WAIT_DELIVERY", label: s1 || "已支付", color: "#3B82F6" };
+            return { tab: "WAIT_DELIVERY", label: s1 || "已支付", color: "#3B82F6", rank: 20 };
         }
         if (s.includes("取消") || s.includes("已取消") || s.includes("closed") || s.includes("close") || s.includes("cancel")) {
-            return { tab: "ALL", label: "已取消", color: "#EF4444" };
+            return { tab: "ALL", label: "已取消", color: "#EF4444", rank: 100 };
         }
         if ((s.includes("订单") && s.includes("处理中")) || s.includes("processing")) {
-            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)", rank: 10 };
         }
         if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
-            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
+            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316", rank: 10 };
         }
         if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
-            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)", rank: 20 };
         }
         if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
-            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981" };
+            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981", rank: 30 };
         }
         if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
-            return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
+            return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)", rank: 40 };
         }
         const fallbackLabel = s1 || s0 || "已下单";
         const normalizedFallback = String(fallbackLabel || "").toLowerCase();
         if ((normalizedFallback.includes("订单") && normalizedFallback.includes("处理中")) || normalizedFallback.includes("processing")) {
-            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: "已下单", color: "var(--primary-color)", rank: 10 };
         }
-        return { tab: "ALL", label: fallbackLabel, color: "var(--text-secondary)" };
+        const out = { tab: "ALL", label: fallbackLabel, color: "var(--text-secondary)" };
+        return { ...out, rank: getOrderStatusRank(out) };
     }
 
     function extractOrderItems(order) {
@@ -3814,6 +4000,408 @@
         }
     }
 
+    async function submitOrderReviewOnServer(userId, payload) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return { ok: false, message: "请先登录" };
+        }
+        const body = payload && typeof payload === "object" ? payload : {};
+        const code = String(body.tradeCode || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        const score = Number(body.score);
+        if (!Number.isFinite(score) || score < 1 || score > 5) {
+            return { ok: false, message: "评分必须在1~5分" };
+        }
+        try {
+            const resp = await fetch("/api/order/review/submit", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildUserHeaders(uid)
+                },
+                credentials: "include",
+                body: JSON.stringify(body)
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "提交评价失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: null };
+            }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, message: "请先登录" };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "提交评价失败");
+                return { ok: false, message: msg };
+            }
+            return { ok: true, data: unwrapData(json) };
+        } catch (e) {
+            return { ok: false, message: "提交评价失败" };
+        }
+    }
+
+    async function fetchOrderReviewOnServer(userId, orderCode) {
+        const uid = String(userId || "").trim();
+        if (!uid || !/^\d+$/.test(uid)) {
+            return { ok: false, message: "请先登录" };
+        }
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        try {
+            const resp = await fetch("/api/order/review/view", {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    ...buildUserHeaders(uid)
+                },
+                credentials: "include",
+                body: JSON.stringify({ tradeCode: code })
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "查看评价失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: [] };
+            }
+            if (json && ensureAuthOrRedirect(json)) {
+                return { ok: false, message: "请先登录" };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                    : ((json && json.message) ? String(json.message) : "查看评价失败");
+                return { ok: false, message: msg };
+            }
+            const data = unwrapData(json);
+            return { ok: true, data: Array.isArray(data) ? data : [] };
+        } catch (e) {
+            return { ok: false, message: "查看评价失败" };
+        }
+    }
+
+    function renderOrderReviewViewInChat(orderCode, comments, options) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return;
+        }
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        const wrap = createOrReuseAiMessageByKind("order-review-view", { createdAt });
+        if (!wrap) {
+            return;
+        }
+        const list = Array.isArray(comments) ? comments : [];
+        const rows = list.filter(it => it && typeof it === "object");
+        const itemsHtml = rows.length
+            ? rows.map(item => {
+                const productName = String(item.productName || "商品");
+                const model = String(item.model || "");
+                const content = String(item.commentContent || "");
+                const rawRating = Number(item.rating);
+                const rating = Number.isFinite(rawRating) ? Math.max(1, Math.min(5, rawRating)) : 5;
+                const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
+                const cover = String(item.coverUrl || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80");
+                return `
+                    <div style="border:1px solid var(--border-color); border-radius:0.8rem; padding:0.75rem; background:#fff;">
+                        <div style="display:flex; gap:0.65rem; align-items:center;">
+                            <img src="${escapeHtml(cover)}" alt="${escapeHtml(productName)}" style="width:48px; height:48px; border-radius:0.65rem; object-fit:cover;">
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-weight:800; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(productName)}</div>
+                                <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(model || "默认规格")}</div>
+                            </div>
+                        </div>
+                        <div style="margin-top:0.55rem; color:#D97706; font-size:0.9rem; font-weight:700; letter-spacing:0.06rem;">${escapeHtml(stars)}</div>
+                        <div style="margin-top:0.45rem; color:var(--text-primary); font-size:0.9rem; line-height:1.45;">${escapeHtml(content || "用户未填写评价内容")}</div>
+                    </div>
+                `;
+            }).join("")
+            : '<div style="padding:0.9rem; border:1px solid var(--border-color); border-radius:0.8rem; color:var(--text-secondary);">该订单暂无评价记录。</div>';
+        wrap.content.innerHTML = `
+            <div style="border:1px solid var(--border-color); border-radius:0.95rem; background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%); padding:0.95rem;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
+                    <div>
+                        <div style="font-size:1rem; font-weight:900; color:var(--text-primary);">订单评价详情</div>
+                        <div style="margin-top:0.2rem; font-size:0.82rem; color:var(--text-secondary);">订单号：${escapeHtml(code)}</div>
+                    </div>
+                    <div style="padding:0.22rem 0.55rem; border-radius:999px; background:#ECFDF5; color:#047857; font-size:0.76rem; font-weight:700;">查看评价</div>
+                </div>
+                <div style="margin-top:0.75rem; display:flex; flex-direction:column; gap:0.6rem;">
+                    ${itemsHtml}
+                </div>
+            </div>
+        `;
+        const shouldPersist = !(options && options.persist === false);
+        if (shouldPersist) {
+            pushChatHistory({ kind: "order-review-view", role: "ai", payload: { orderCode: code, comments: rows }, createdAt });
+        }
+        scheduleChatScrollToBottom(wrap.container);
+    }
+
+    function buildChatReviewDraft(orderCode, detailPayload) {
+        const unwrapped = unwrapOrderDetailPayload(detailPayload);
+        const order = unwrapped && typeof unwrapped === "object" ? unwrapped : {};
+        const tradeCode = String(
+            pickFirstString(order, ["tradeCode", "orderCode", "code", "orderNo", "orderSn", "sn"]) || orderCode || ""
+        ).trim();
+        const items = extractOrderItems(order).map(it => {
+            const productId = pickFirstString(it, ["productId", "skuId", "id"]) || "";
+            const skuId = pickFirstString(it, ["skuId", "skuCode", "skuSn"]) || "";
+            const productName = pickFirstString(it, ["productName", "skuName", "name", "title"]) || "商品";
+            const model = pickFirstString(it, ["model", "skuSpec", "spec", "attr", "attrs", "spData"]) || "";
+            const coverUrl = pickFirstString(it, ["coverUrl", "cover", "image", "img", "pic", "productPic"]) || "";
+            return {
+                productId,
+                skuId,
+                productName,
+                model,
+                coverUrl,
+                score: 5,
+                content: "商品符合描述，使用体验良好。"
+            };
+        });
+        return {
+            tradeCode,
+            score: 5,
+            content: "物流及时，商品质量满意，整体体验很好。",
+            anonymous: false,
+            itemReviews: items
+        };
+    }
+
+    function syncStarSelectorValue(container, score) {
+        if (!container) {
+            return;
+        }
+        const value = Number(score);
+        const normalized = Number.isFinite(value) ? Math.max(1, Math.min(5, value)) : 5;
+        container.dataset.value = String(normalized);
+        container.querySelectorAll("button[data-score]").forEach(btn => {
+            const n = Number(btn.dataset.score);
+            const active = Number.isFinite(n) && n <= normalized;
+            btn.style.color = active ? "#F59E0B" : "#D1D5DB";
+            btn.setAttribute("aria-pressed", active ? "true" : "false");
+        });
+    }
+
+    function bindStarSelector(container, initialValue, onChange) {
+        if (!container) {
+            return;
+        }
+        syncStarSelectorValue(container, initialValue);
+        container.querySelectorAll("button[data-score]").forEach(btn => {
+            btn.addEventListener("click", () => {
+                const v = Number(btn.dataset.score);
+                if (!Number.isFinite(v)) {
+                    return;
+                }
+                syncStarSelectorValue(container, v);
+                if (typeof onChange === "function") {
+                    onChange(v);
+                }
+            });
+        });
+    }
+
+    function renderOrderReviewComposerInChat(orderCode, detailPayload, options) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return;
+        }
+        const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
+        const wrap = createOrReuseAiMessageByKind("order-review", { createdAt });
+        if (!wrap) {
+            return;
+        }
+        const draft = buildChatReviewDraft(code, detailPayload);
+        const itemsHtml = draft.itemReviews.length
+            ? draft.itemReviews.map((item, index) => `
+                <div style="border:1px solid var(--border-color); border-radius:0.8rem; padding:0.75rem; background:#fff;">
+                    <div style="display:flex; gap:0.65rem; align-items:center;">
+                        <img src="${escapeHtml(item.coverUrl || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80")}" alt="${escapeHtml(item.productName)}" style="width:48px; height:48px; border-radius:0.65rem; object-fit:cover;">
+                        <div style="min-width:0; flex:1;">
+                            <div style="font-weight:800; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.productName)}</div>
+                            <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(item.model || "默认规格")}</div>
+                        </div>
+                    </div>
+                    <div style="margin-top:0.55rem; display:flex; align-items:center; gap:0.5rem;">
+                        <div style="font-size:0.82rem; color:var(--text-secondary); min-width:4.2rem;">商品评分</div>
+                        <div data-item-stars="${index}" data-value="5" style="display:flex; gap:0.15rem;">
+                            <button type="button" data-score="1" style="border:none; background:transparent; font-size:1.05rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="2" style="border:none; background:transparent; font-size:1.05rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="3" style="border:none; background:transparent; font-size:1.05rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="4" style="border:none; background:transparent; font-size:1.05rem; color:#F59E0B; cursor:pointer;">★</button>
+                            <button type="button" data-score="5" style="border:none; background:transparent; font-size:1.05rem; color:#F59E0B; cursor:pointer;">★</button>
+                        </div>
+                    </div>
+                    <textarea data-item-content="${index}" maxlength="150" style="margin-top:0.55rem; width:100%; min-height:68px; border:1px solid var(--border-color); border-radius:0.65rem; padding:0.6rem; resize:vertical; font-size:0.9rem; outline:none;">${escapeHtml(item.content)}</textarea>
+                </div>
+            `).join("")
+            : '<div style="padding:0.85rem; border:1px solid var(--border-color); border-radius:0.8rem; color:var(--text-secondary);">未识别到商品明细，将按订单整体评价提交。</div>';
+        wrap.content.innerHTML = `
+            <div style="border:1px solid var(--border-color); border-radius:0.95rem; background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%); padding:0.95rem;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
+                    <div>
+                        <div style="font-size:1rem; font-weight:900; color:var(--text-primary);">订单商品评价</div>
+                        <div style="margin-top:0.2rem; font-size:0.82rem; color:var(--text-secondary);">订单号：${escapeHtml(draft.tradeCode || code)}</div>
+                    </div>
+                    <div style="padding:0.22rem 0.55rem; border-radius:999px; background:#EEF2FF; color:#4338CA; font-size:0.76rem; font-weight:700;">服务质量回访</div>
+                </div>
+                <div style="margin-top:0.8rem; display:flex; align-items:center; gap:0.55rem; flex-wrap:wrap;">
+                    <div style="font-size:0.88rem; color:var(--text-secondary); min-width:5rem;">综合评分</div>
+                    <div data-overall-stars data-value="5" style="display:flex; gap:0.2rem;">
+                        <button type="button" data-score="1" style="border:none; background:transparent; font-size:1.18rem; color:#F59E0B; cursor:pointer;">★</button>
+                        <button type="button" data-score="2" style="border:none; background:transparent; font-size:1.18rem; color:#F59E0B; cursor:pointer;">★</button>
+                        <button type="button" data-score="3" style="border:none; background:transparent; font-size:1.18rem; color:#F59E0B; cursor:pointer;">★</button>
+                        <button type="button" data-score="4" style="border:none; background:transparent; font-size:1.18rem; color:#F59E0B; cursor:pointer;">★</button>
+                        <button type="button" data-score="5" style="border:none; background:transparent; font-size:1.18rem; color:#F59E0B; cursor:pointer;">★</button>
+                    </div>
+                    <div data-overall-label style="font-size:0.82rem; color:#D97706; font-weight:700;">5分（非常满意）</div>
+                </div>
+                <textarea data-overall-content maxlength="200" style="margin-top:0.8rem; width:100%; min-height:86px; border:1px solid var(--border-color); border-radius:0.7rem; padding:0.7rem; resize:vertical; font-size:0.9rem; outline:none;">${escapeHtml(draft.content)}</textarea>
+                <div style="margin-top:0.65rem; display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
+                    <label style="display:inline-flex; align-items:center; gap:0.45rem; color:var(--text-secondary); font-size:0.86rem; cursor:pointer;">
+                        <input data-anonymous-switch type="checkbox" ${draft.anonymous ? "checked" : ""} style="width:0.95rem; height:0.95rem;">
+                        匿名评价
+                    </label>
+                    <div style="font-size:0.8rem; color:var(--text-secondary);">请基于真实使用体验填写</div>
+                </div>
+                <div style="margin-top:0.8rem; font-weight:800; color:var(--text-primary);">商品维度评价</div>
+                <div style="margin-top:0.55rem; display:flex; flex-direction:column; gap:0.6rem;">
+                    ${itemsHtml}
+                </div>
+                <div style="margin-top:0.9rem; display:flex; justify-content:flex-end; gap:0.55rem; flex-wrap:wrap;">
+                    <button type="button" data-action="review-cancel" style="padding:0.48rem 0.9rem; border-radius:0.75rem; border:1px solid var(--border-color); background:#fff; color:var(--text-secondary); font-weight:700; cursor:pointer;">取消</button>
+                    <button type="button" data-action="review-submit" style="padding:0.48rem 0.95rem; border-radius:0.75rem; border:1px solid #4F46E5; background:#4F46E5; color:#fff; font-weight:800; cursor:pointer;">提交评价</button>
+                </div>
+            </div>
+        `;
+        const scoreLabelMap = {
+            1: "1分（很不满意）",
+            2: "2分（不太满意）",
+            3: "3分（一般）",
+            4: "4分（比较满意）",
+            5: "5分（非常满意）"
+        };
+        let overallScore = Number(draft.score) || 5;
+        const overallStars = wrap.content.querySelector("[data-overall-stars]");
+        const overallLabel = wrap.content.querySelector("[data-overall-label]");
+        bindStarSelector(overallStars, overallScore, score => {
+            overallScore = score;
+            if (overallLabel) {
+                overallLabel.textContent = scoreLabelMap[score] || "5分（非常满意）";
+            }
+        });
+        wrap.content.querySelectorAll("[data-item-stars]").forEach(starWrap => {
+            bindStarSelector(starWrap, Number(starWrap.dataset.value || "5"), () => {});
+        });
+        const cancelBtn = wrap.content.querySelector('button[data-action="review-cancel"]');
+        if (cancelBtn) {
+            cancelBtn.addEventListener("click", () => {
+                removeExistingAiMessageByKind("order-review");
+            });
+        }
+        const submitBtn = wrap.content.querySelector('button[data-action="review-submit"]');
+        if (!submitBtn) {
+            return;
+        }
+        submitBtn.addEventListener("click", async () => {
+            const overallContentEl = wrap.content.querySelector("textarea[data-overall-content]");
+            const anonymousEl = wrap.content.querySelector("input[data-anonymous-switch]");
+            let itemReviews = [];
+            wrap.content.querySelectorAll("[data-item-stars]").forEach((starWrap, index) => {
+                const score = Number(starWrap.dataset.value || "5");
+                const contentEl = wrap.content.querySelector(`textarea[data-item-content="${index}"]`);
+                const item = draft.itemReviews[index];
+                if (!item) {
+                    return;
+                }
+                itemReviews.push({
+                    productId: item.productId || "",
+                    rating: Number.isFinite(score) ? Math.max(1, Math.min(5, score)) : 5,
+                    content: contentEl ? String(contentEl.value || "").trim() : "",
+                    images: [],
+                    isAnonymous: !!(anonymousEl && anonymousEl.checked)
+                });
+            });
+            if (!itemReviews.length && Array.isArray(draft.itemReviews) && draft.itemReviews.length) {
+                itemReviews = draft.itemReviews.map(item => ({
+                    productId: item && item.productId ? String(item.productId) : "",
+                    rating: 5,
+                    content: item && item.content ? String(item.content) : "",
+                    images: [],
+                    isAnonymous: !!(anonymousEl && anonymousEl.checked)
+                }));
+            }
+            if (!itemReviews.length) {
+                const latest = await fetchOrderDetailFromMall(draft.tradeCode || code);
+                if (latest && latest.ok) {
+                    const fallbackDraft = buildChatReviewDraft(draft.tradeCode || code, latest.data);
+                    if (Array.isArray(fallbackDraft.itemReviews) && fallbackDraft.itemReviews.length) {
+                        itemReviews = fallbackDraft.itemReviews.map(item => ({
+                            productId: item && item.productId ? String(item.productId) : "",
+                            rating: 5,
+                            content: item && item.content ? String(item.content) : "",
+                            images: [],
+                            isAnonymous: !!(anonymousEl && anonymousEl.checked)
+                        }));
+                    }
+                }
+            }
+            if (!itemReviews.length) {
+                addMessage("未找到可提交的商品评价明细，请先重新打开该订单评价面板后再提交。", "ai", { appendToServer: true });
+                return;
+            }
+            const anonymousValue = !!(anonymousEl && anonymousEl.checked);
+            const normalizedOverallContent = overallContentEl ? String(overallContentEl.value || "").trim() : "";
+            const productCommentList = itemReviews.map(item => ({
+                productId: item && item.productId ? String(item.productId) : "",
+                rating: Math.max(1, Math.min(5, Number(item && item.rating != null ? item.rating : 5) || 5)),
+                content: item && item.content ? String(item.content) : normalizedOverallContent,
+                images: [],
+                isAnonymous: anonymousValue
+            }));
+            const payload = {
+                tradeCode: draft.tradeCode || code,
+                score: Math.max(1, Math.min(5, Number(overallScore) || 5)),
+                content: normalizedOverallContent,
+                anonymous: anonymousValue,
+                images: [],
+                itemReviews,
+                productCommentList
+            };
+            submitBtn.disabled = true;
+            submitBtn.textContent = "提交中...";
+            const result = await submitOrderReviewOnServer(currentUserId, payload);
+            if (!result || !result.ok) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = "提交评价";
+                addMessage(result && result.message ? String(result.message) : "提交评价失败", "ai", { appendToServer: true });
+                return;
+            }
+            setChatOrderStatusOverride(payload.tradeCode || code, { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" });
+            removeExistingAiMessageByKind("order-review");
+            addMessage("已为你提交订单评价，订单号：" + (payload.tradeCode || code) + "。感谢你的反馈！", "ai", { appendToServer: true });
+            const latest = await fetchOrderDetailFromMall(payload.tradeCode || code);
+            if (latest && latest.ok) {
+                renderOrderDetailInChatByCode(payload.tradeCode || code, { createdAt: new Date().toISOString(), persist: true });
+            }
+        });
+        const shouldPersist = !(options && options.persist === false);
+        if (shouldPersist) {
+            pushChatHistory({ kind: "order-review", role: "ai", payload: { orderCode: draft.tradeCode || code, detailPayload: detailPayload && typeof detailPayload === "object" ? detailPayload : null }, createdAt });
+        }
+    }
+
     async function fetchOrderDetailFromMall(code) {
         const rawCode = String(code || "").trim();
         if (!rawCode) {
@@ -3844,7 +4432,10 @@
         }
     }
 
-    function buildOrderDetailActionButtonsHtml(statusTab, orderNo, options) {
+    function buildOrderDetailActionButtonsHtml(statusInfo, orderNo, options) {
+        const st = statusInfo && typeof statusInfo === "object" ? statusInfo : { tab: String(statusInfo || ""), label: "" };
+        const statusTab = String(st.tab || "");
+        const statusLabel = String(st.label || "");
         const code = String(orderNo || "").trim();
         if (!code) {
             return "";
@@ -3857,7 +4448,7 @@
         const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
 
         const buttons = [];
-        if (statusTab === "WAIT_PAY" || statusTab === "WAIT_DELIVERY") {
+        if (statusTab === "WAIT_PAY" || (statusTab === "WAIT_DELIVERY" && !statusLabel.includes("已支付"))) {
             buttons.push(`<button type="button" data-action="cancel" style="${dangerBtnStyle}">取消订单</button>`);
         }
         if (canPay) {
@@ -3865,14 +4456,18 @@
         }
         if (statusTab === "WAIT_RECEIVE") {
             buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
-            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">售后</button>`);
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (statusTab === "FINISHED") {
-            buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
-            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">售后</button>`);
+            if (statusLabel.includes("已评价")) {
+                buttons.push(`<button type="button" data-action="viewReview" style="${primaryBtnStyle}">查看评价</button>`);
+            } else {
+                buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            }
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (!buttons.length) {
-            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">售后</button>`);
+            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
 
         return `
@@ -3909,7 +4504,8 @@
             return;
         }
         const unwrapped = unwrapOrderDetailPayload(order);
-        const o = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const rawOrder = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const o = mergeChatOrderDetailItems(rawOrder);
         const tradeCode = pickFirstString(o, ["tradeCode", "orderCode"]) || "";
         const orderNo = pickFirstString(o, ["orderNo", "orderSn", "sn", "tradeCode", "orderCode", "code"]) || pickFirstString(o, ["orderId", "id"]) || "—";
         const orderOpsCode = tradeCode || pickFirstString(o, ["tradeCode", "orderCode", "orderNo", "orderSn", "sn", "code"]) || orderNo;
@@ -3918,11 +4514,16 @@
         contentEl.dataset.orderTradeCode = String(tradeCode || "");
         const createdAt = pickFirstString(o, ["createTime", "createdAt", "createAt", "orderTime"]) || pickFirstNumber(o, ["createTime", "createdAt", "createAt", "orderTime"]);
         const statusName = pickFirstString(o, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
-        const statusCode = pickFirstString(o, ["status", "orderStatus", "state"]);
-        let st = normalizeOrderStatus(statusCode, statusName);
-        const overridden = getChatOrderStatusOverride(orderOpsCode) || getChatOrderStatusOverride(orderNo);
-        if (overridden && !(String(st.label || "").includes("取消"))) {
-            st = overridden;
+        const statusCode = pickFirstString(o, ["status", "state"]);
+        const orderStatus = pickFirstNumber(o, ["orderStatus"]) ?? pickFirstString(o, ["orderStatus"]);
+        let st = normalizeOrderStatus(statusCode, statusName, orderStatus);
+        const overriddenRaw = getChatOrderStatusOverride(orderOpsCode) || getChatOrderStatusOverride(orderNo);
+        if (overriddenRaw && !(String(st.label || "").includes("取消"))) {
+            const overridden = { ...overriddenRaw, rank: getOrderStatusRank(overriddenRaw) };
+            const stRank = typeof st.rank === "number" ? st.rank : getOrderStatusRank(st);
+            if ((typeof overridden.rank === "number" ? overridden.rank : 0) > stRank) {
+                st = overridden;
+            }
         }
         if ((st.tab === "WAIT_PAY" || st.tab === "WAIT_DELIVERY") && isChatPaidOrder(orderOpsCode || orderNo)) {
             st = { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" };
@@ -3974,7 +4575,7 @@
                         <i class="fa-solid fa-circle" style="font-size:0.55rem;"></i>
                         <span>${escapeHtml(st.label)}</span>
                     </div>
-                    <div style="margin-top:0.35rem; font-size:0.85rem; color:var(--text-secondary);">${escapeHtml(payType)}</div>
+                    <div style="margin-top:0.25rem; font-size:0.85rem; color:var(--text-secondary);">${escapeHtml(payType)}</div>
                     <div style="margin-top:0.2rem; font-size:1.15rem; font-weight:900; color:var(--text-primary);">${escapeHtml(formatMoney(totalAmount))}</div>
                 </div>
             </div>
@@ -3984,7 +4585,7 @@
                 ${itemsHtml}
             </div>
 
-            ${buildOrderDetailActionButtonsHtml(st.tab, orderNo, { canPay })}
+            ${buildOrderDetailActionButtonsHtml(st, orderOpsCode || orderNo, { canPay })}
         `;
 
         const opt = options && typeof options === "object" ? options : {};
@@ -4026,7 +4627,26 @@
                     return;
                 }
                 if (action === "review") {
-                    alert("评价功能待接入");
+                    btn.disabled = true;
+                    btn.textContent = "加载评价...";
+                    const result = await fetchOrderDetailFromMall(orderOpsCode);
+                    const payload = result && result.ok ? mergeChatOrderDetailItems(unwrapOrderDetailPayload(result.data)) : o;
+                    renderOrderReviewComposerInChat(orderOpsCode, payload, { createdAt: new Date().toISOString(), persist: true });
+                    btn.disabled = false;
+                    btn.textContent = "评价";
+                    return;
+                }
+                if (action === "viewReview") {
+                    btn.disabled = true;
+                    btn.textContent = "加载中...";
+                    const result = await fetchOrderReviewOnServer(currentUserId, orderOpsCode);
+                    if (!result || !result.ok) {
+                        addMessage(result && result.message ? String(result.message) : "查看评价失败", "ai", { appendToServer: true });
+                    } else {
+                        renderOrderReviewViewInChat(orderOpsCode, Array.isArray(result.data) ? result.data : [], { createdAt: new Date().toISOString(), persist: true });
+                    }
+                    btn.disabled = false;
+                    btn.textContent = "查看评价";
                     return;
                 }
                 if (action === "afterSale") {

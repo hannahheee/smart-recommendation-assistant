@@ -1,8 +1,10 @@
 package cn.net.susan.sra.domain;
 
+import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import java.io.Serializable;
+import java.util.List;
 import lombok.Data;
 
 @Data
@@ -26,4 +28,19 @@ public class OrderOperateDTO implements Serializable {
 
     @Schema(description = "支付渠道（alipay/wechat）")
     private String payChannel;
+
+    @Schema(description = "评分（1~5）")
+    private Integer score;
+
+    @Schema(description = "评价内容")
+    private String content;
+
+    @Schema(description = "是否匿名")
+    private Boolean anonymous;
+
+    @Schema(description = "评价图片URL列表")
+    private List<String> images;
+
+    @Schema(description = "商品评价明细")
+    private List<OrderEvaluateProductItemDTO> itemReviews;
 }

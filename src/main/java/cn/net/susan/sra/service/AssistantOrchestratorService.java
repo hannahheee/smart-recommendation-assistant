@@ -64,8 +64,8 @@ public class AssistantOrchestratorService {
     private static final Pattern ORDER_QUERY_INTENT = Pattern.compile(".*(查看|看看|查询|展示|显示).*(订单).*|.*(订单).*(查看|看看|查询|展示|显示).*");
     private static final Pattern ORDER_SUBMIT_INTENT = Pattern.compile(".*(下单|提交订单|结算).*(购物车|已选|选中|勾选).*|.*(购物车|已选|选中|勾选).*(下单|提交订单|结算).*");
     private static final Pattern ORDER_CANCEL_INTENT = Pattern.compile(".*(取消|撤销|关闭).*(订单).*|.*(订单).*(取消|撤销|关闭).*");
-    private static final Pattern ORDER_RECEIVE_INTENT = Pattern.compile(".*(确认收货|收货|签收).*(订单).*|.*(订单).*(确认收货|收货|签收).*");
-    private static final Pattern ORDER_AFTER_SALE_INTENT = Pattern.compile(".*(退货|退款|售后|申请售后|申请退货|申请退款).*(订单).*|.*(订单).*(退货|退款|售后|申请售后|申请退货|申请退款).*");
+    private static final Pattern ORDER_RECEIVE_INTENT = Pattern.compile(".*(确认收货|收货|签收).*");
+    private static final Pattern ORDER_AFTER_SALE_INTENT = Pattern.compile(".*(退货|退款|售后|申请售后|申请退货|申请退款).*");
 
     /**
      * 新建会话

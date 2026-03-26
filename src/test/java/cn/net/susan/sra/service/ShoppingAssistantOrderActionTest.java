@@ -17,6 +17,7 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.vectorstore.VectorStore;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.Mockito.never;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -120,6 +121,16 @@ class ShoppingAssistantOrderActionTest {
     }
 
     @Test
+    void handleOrderAction_shouldAskForOrderNo_whenUserAsksReceiveWithoutOrderNo() {
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+
+        String answer = service.handleOrderAction(1L, "确认收货");
+
+        assertTrue(answer.contains("订单号"));
+        verify(orderTools, never()).receiveOrderDetailed(eq(1L), org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
     void handleOrderAction_shouldApplyAfterSale_whenUserAsksReturnWithOrderNo() {
         ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
         when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "不想要了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
@@ -129,5 +140,15 @@ class ShoppingAssistantOrderActionTest {
         assertTrue(answer.contains("退货"));
         assertTrue(answer.contains("ORDER123"));
         verify(orderTools).applyAfterSaleDetailed(1L, "ORDER123", "不想要了");
+    }
+
+    @Test
+    void handleOrderAction_shouldAskForOrderNo_whenUserAsksAfterSaleWithoutOrderNo() {
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+
+        String answer = service.handleOrderAction(1L, "申请退款");
+
+        assertTrue(answer.contains("订单号"));
+        verify(orderTools, never()).applyAfterSaleDetailed(eq(1L), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 }
