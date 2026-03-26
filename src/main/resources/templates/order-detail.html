@@ -578,6 +578,37 @@
     }
 
     let currentUserId = null;
+    let lastOrderDetailSnapshot = null;
+
+    function saveOrderDetailSnapshot(orderCode, order) {
+        const code = String(orderCode || "").trim();
+        if (!code || !order || typeof order !== "object") {
+            return;
+        }
+        const items = extractOrderItems(order);
+        if (!items.length) {
+            return;
+        }
+        lastOrderDetailSnapshot = {
+            orderCode: code,
+            items: items.slice()
+        };
+    }
+
+    function mergeOrderWithSnapshot(orderCode, order) {
+        const code = String(orderCode || "").trim();
+        const base = order && typeof order === "object" ? order : {};
+        const items = extractOrderItems(base);
+        if (items.length) {
+            saveOrderDetailSnapshot(code, base);
+            return base;
+        }
+        const cache = lastOrderDetailSnapshot;
+        if (!cache || cache.orderCode !== code || !Array.isArray(cache.items) || !cache.items.length) {
+            return base;
+        }
+        return { ...base, items: cache.items.slice() };
+    }
 
     async function cancelOrderOnServer(userId, orderNo) {
         if (userId == null) {
@@ -716,6 +747,40 @@
         }
     }
 
+    async function fetchOrderReviewOnServer(userId, orderNo) {
+        if (userId == null) {
+            return { ok: false, message: "请先登录再操作" };
+        }
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return { ok: false, message: "订单号不能为空" };
+        }
+        try {
+            const resp = await fetch("/api/order/review/view", {
+                method: "POST",
+                headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
+                credentials: "include",
+                body: JSON.stringify({ tradeCode: code })
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                const msg = (json && json.data && json.data.message) ? String(json.data.message)
+                        : ((json && json.message) ? String(json.message) : "查看评价失败");
+                return { ok: false, message: msg };
+            }
+            if (empty) {
+                return { ok: true, data: [] };
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return { ok: false, message: json.message || "查看评价失败" };
+            }
+            const data = unwrapData(json);
+            return { ok: true, data: Array.isArray(data) ? data : [] };
+        } catch (e) {
+            return { ok: false, message: "查看评价失败" };
+        }
+    }
+
     function buildOrderReviewDraft(orderNo, detailPayload) {
         const unwrapped = unwrapOrderDetailPayload(detailPayload);
         const order = unwrapped && typeof unwrapped === "object" ? unwrapped : {};
@@ -778,6 +843,77 @@
         if (panel) {
             panel.remove();
         }
+    }
+
+    function removeOrderReviewViewPanel() {
+        const panel = document.getElementById("orderReviewViewPanel");
+        if (panel) {
+            panel.remove();
+        }
+    }
+
+    function showOrderReviewViewPanel(orderNo, comments) {
+        removeOrderReviewViewPanel();
+        const list = Array.isArray(comments) ? comments : [];
+        const panel = document.createElement("div");
+        panel.id = "orderReviewViewPanel";
+        panel.style.position = "fixed";
+        panel.style.inset = "0";
+        panel.style.background = "rgba(15,23,42,0.48)";
+        panel.style.zIndex = "1200";
+        panel.style.display = "flex";
+        panel.style.alignItems = "center";
+        panel.style.justifyContent = "center";
+        panel.style.padding = "1rem";
+        const rowsHtml = list.length
+            ? list.map(item => {
+                const productName = String((item && item.productName) || "商品");
+                const model = String((item && item.model) || "");
+                const coverUrl = String((item && item.coverUrl) || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=300&q=80");
+                const commentContent = String((item && item.commentContent) || "");
+                const rawRating = Number(item && item.rating);
+                const rating = Number.isFinite(rawRating) ? Math.max(1, Math.min(5, rawRating)) : 5;
+                const stars = "★".repeat(rating) + "☆".repeat(5 - rating);
+                return `
+                    <div style="border:1px solid var(--border-color); border-radius:0.8rem; padding:0.75rem; background:#fff;">
+                        <div style="display:flex; gap:0.65rem; align-items:center;">
+                            <img src="${escapeHtml(coverUrl)}" alt="${escapeHtml(productName)}" style="width:48px; height:48px; border-radius:0.65rem; object-fit:cover;">
+                            <div style="min-width:0; flex:1;">
+                                <div style="font-weight:800; color:var(--text-primary); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(productName)}</div>
+                                <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${escapeHtml(model || "默认规格")}</div>
+                            </div>
+                        </div>
+                        <div style="margin-top:0.55rem; color:#D97706; font-size:0.9rem; font-weight:700; letter-spacing:0.06rem;">${escapeHtml(stars)}</div>
+                        <div style="margin-top:0.45rem; color:var(--text-primary); font-size:0.9rem; line-height:1.45;">${escapeHtml(commentContent || "用户未填写评价内容")}</div>
+                    </div>
+                `;
+            }).join("")
+            : '<div style="padding:0.9rem; border:1px solid var(--border-color); border-radius:0.8rem; color:var(--text-secondary);">该订单暂无评价记录。</div>';
+        panel.innerHTML = `
+            <div style="width:min(860px, 100%); max-height:90vh; overflow:auto; background:#fff; border-radius:1rem; border:1px solid #E5E7EB; box-shadow:0 24px 60px rgba(15,23,42,0.28);">
+                <div style="padding:0.9rem 1rem; border-bottom:1px solid var(--border-color); display:flex; align-items:center; justify-content:space-between; gap:0.6rem;">
+                    <div>
+                        <div style="font-size:1.05rem; font-weight:900; color:var(--text-primary);">订单评价详情</div>
+                        <div style="margin-top:0.2rem; color:var(--text-secondary); font-size:0.82rem;">订单号：${escapeHtml(orderNo)}</div>
+                    </div>
+                    <button type="button" data-action="close-panel" style="border:none; background:transparent; font-size:1.1rem; color:var(--text-secondary); cursor:pointer;">✕</button>
+                </div>
+                <div style="padding:1rem; display:flex; flex-direction:column; gap:0.6rem;">
+                    ${rowsHtml}
+                </div>
+            </div>
+        `;
+        document.body.appendChild(panel);
+        const close = () => removeOrderReviewViewPanel();
+        const closeBtn = panel.querySelector('button[data-action="close-panel"]');
+        if (closeBtn) {
+            closeBtn.addEventListener("click", close);
+        }
+        panel.addEventListener("click", e => {
+            if (e.target === panel) {
+                close();
+            }
+        });
     }
 
     function showOrderReviewPanel(orderNo, detailPayload) {
@@ -954,7 +1090,11 @@
             buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (statusTab === "FINISHED") {
-            buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            if (statusLabel.includes("评价")) {
+                buttons.push(`<button type="button" data-action="viewReview" style="${primaryBtnStyle}">查看评价</button>`);
+            } else {
+                buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
+            }
             buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (!buttons.length) {
@@ -978,7 +1118,9 @@
         }
 
         const unwrapped = unwrapOrderDetailPayload(payload);
-        const order = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const rawOrder = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
+        const snapshotCode = pickFirstString(rawOrder, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || pickFirstString(rawOrder, ["orderId", "id"]);
+        const order = mergeOrderWithSnapshot(snapshotCode, rawOrder);
         if (order && typeof order === "object") {
             const hasErrorCode = order.code !== undefined && order.code !== null;
             const hasErrorMessage = typeof order.message === "string" && order.message.trim();
@@ -1106,9 +1248,25 @@
                     btn.disabled = true;
                     btn.textContent = "加载评价...";
                     const reviewDetail = await fetchOrderDetailFromMall(orderOpsCode);
-                    showOrderReviewPanel(orderOpsCode, reviewDetail && reviewDetail.ok ? reviewDetail.data : order);
+                    const reviewPayload = reviewDetail && reviewDetail.ok
+                        ? mergeOrderWithSnapshot(orderOpsCode, unwrapOrderDetailPayload(reviewDetail.data))
+                        : order;
+                    showOrderReviewPanel(orderOpsCode, reviewPayload);
                     btn.disabled = false;
                     btn.textContent = "评价";
+                    return;
+                }
+                if (action === "viewReview") {
+                    btn.disabled = true;
+                    btn.textContent = "加载中...";
+                    const reviewResult = await fetchOrderReviewOnServer(currentUserId, orderOpsCode);
+                    if (!reviewResult || !reviewResult.ok) {
+                        alert(reviewResult && reviewResult.message ? reviewResult.message : "查看评价失败");
+                    } else {
+                        showOrderReviewViewPanel(orderOpsCode, Array.isArray(reviewResult.data) ? reviewResult.data : []);
+                    }
+                    btn.disabled = false;
+                    btn.textContent = "查看评价";
                     return;
                 }
                 if (action === "afterSale") {

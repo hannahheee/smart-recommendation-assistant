@@ -2,8 +2,8 @@ package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.client.api.MallOrderClient;
 import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
-import cn.net.susan.sra.client.dto.MallOrderConfirmRequest;
-import cn.net.susan.sra.client.dto.MallOrderSubmitRequest;
+import cn.net.susan.sra.client.dto.MallOrderConfirmDTO;
+import cn.net.susan.sra.client.dto.MallOrderSubmitDTO;
 import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.BusinessException;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -67,15 +67,15 @@ class OrderServiceTest {
         assertTrue(resp.isSuccess());
         assertEquals("ORDER123", resp.getData());
 
-        ArgumentCaptor<MallOrderConfirmRequest> confirmCaptor = ArgumentCaptor.forClass(MallOrderConfirmRequest.class);
+        ArgumentCaptor<MallOrderConfirmDTO> confirmCaptor = ArgumentCaptor.forClass(MallOrderConfirmDTO.class);
         verify(mallOrderClient).confirm(confirmCaptor.capture());
-        MallOrderConfirmRequest confirmBody = confirmCaptor.getValue();
+        MallOrderConfirmDTO confirmBody = confirmCaptor.getValue();
         assertEquals(List.of(), confirmBody.getCouponIds());
-        assertEquals(List.of(10L, 11L), confirmBody.getItems().stream().map(MallOrderConfirmRequest.Item::getShoppingCartId).toList());
+        assertEquals(List.of(10L, 11L), confirmBody.getItems().stream().map(MallOrderConfirmDTO.Item::getShoppingCartId).toList());
 
-        ArgumentCaptor<MallOrderSubmitRequest> captor = ArgumentCaptor.forClass(MallOrderSubmitRequest.class);
+        ArgumentCaptor<MallOrderSubmitDTO> captor = ArgumentCaptor.forClass(MallOrderSubmitDTO.class);
         verify(mallOrderClient).submit(captor.capture());
-        MallOrderSubmitRequest body = captor.getValue();
+        MallOrderSubmitDTO body = captor.getValue();
         assertEquals(2, body.getItems().size());
         assertEquals(10L, body.getItems().get(0).getShoppingCartId());
         assertEquals(null, body.getItems().get(0).getCouponId());
@@ -103,9 +103,9 @@ class OrderServiceTest {
 
         assertTrue(resp.isSuccess());
 
-        ArgumentCaptor<MallOrderSubmitRequest> captor = ArgumentCaptor.forClass(MallOrderSubmitRequest.class);
+        ArgumentCaptor<MallOrderSubmitDTO> captor = ArgumentCaptor.forClass(MallOrderSubmitDTO.class);
         verify(mallOrderClient).submit(captor.capture());
-        MallOrderSubmitRequest body = captor.getValue();
+        MallOrderSubmitDTO body = captor.getValue();
         assertEquals("T1", body.getTradeCode());
         assertEquals(2013221260809838592L, body.getDeliveryAddressId());
         assertEquals(1, body.getItems().size());
@@ -348,9 +348,7 @@ class OrderServiceTest {
                         && body.getProductCommentList() != null
                         && body.getProductCommentList().size() == 1
                         && Integer.valueOf(5).equals(body.getProductCommentList().get(0).getRating())
-                        && body.getItems() != null
-                        && body.getItems().size() == 1
-                        && Long.valueOf(1001L).equals(body.getItems().get(0).getProductId())
+                        && body.getItems() == null
         ));
     }
 

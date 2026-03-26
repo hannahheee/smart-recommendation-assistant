@@ -3,10 +3,9 @@ package cn.net.susan.sra.service;
 import cn.net.susan.sra.client.api.MallOrderClient;
 import cn.net.susan.sra.client.dto.OrderEvaluateDTO;
 import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
-import cn.net.susan.sra.client.dto.OrderItemEvaluateDTO;
-import cn.net.susan.sra.client.dto.MallOrderConfirmRequest;
-import cn.net.susan.sra.client.dto.MallOrderSubmitRequest;
-import cn.net.susan.sra.client.dto.MallTradeCodeRequest;
+import cn.net.susan.sra.client.dto.MallOrderConfirmDTO;
+import cn.net.susan.sra.client.dto.MallOrderSubmitDTO;
+import cn.net.susan.sra.client.dto.MallTradeCodeDTO;
 import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.BusinessException;
 import cn.net.susan.sra.util.ClientResponseResolver;
@@ -55,13 +54,13 @@ public class OrderService {
         AssertUtil.notEmpty(ids, HttpStatus.OK, "EMPTY_CART_SELECTION", "未选择要下单的购物车商品");
 
         try {
-            MallOrderConfirmRequest confirmRequest = buildConfirmOrderRequest(ids);
+            MallOrderConfirmDTO confirmRequest = buildConfirmOrderRequest(ids);
             Object confirmRaw = mallOrderClient.confirm(confirmRequest);
             ApiResponse<Object> confirmResp = toApiResponse(confirmRaw, "ORDER_CONFIRM_FAILED", "订单确认失败", false);
             boolean confirmOk = confirmResp != null && confirmResp.isSuccess();
             AssertUtil.isTrue(confirmOk, HttpStatus.OK, "ORDER_CONFIRM_FAILED", "订单确认失败（订单服务不可用或接口不匹配）");
 
-            MallOrderSubmitRequest submitRequest = buildSubmitRequestFromConfirmData(confirmResp.getData(), ids);
+            MallOrderSubmitDTO submitRequest = buildSubmitRequestFromConfirmData(confirmResp.getData(), ids);
             AssertUtil.notNull(submitRequest, HttpStatus.OK, "ORDER_CONFIRM_FAILED", "订单确认失败（确认数据缺失）");
             ApiResponse<String> resp = submitOrderToRemote(userId, submitRequest);
             boolean submitOk = resp != null && resp.isSuccess();
@@ -89,7 +88,7 @@ public class OrderService {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         List<String> ids = normalizeIdList(cartItemIds);
         AssertUtil.notEmpty(ids, HttpStatus.OK, "EMPTY_CART_SELECTION", "未选择要确认的购物车商品");
-        MallOrderConfirmRequest confirmRequest = buildConfirmOrderRequest(ids);
+        MallOrderConfirmDTO confirmRequest = buildConfirmOrderRequest(ids);
         return ClientResponseResolver.call(
                 log,
                 "order.api.confirm",
@@ -135,7 +134,7 @@ public class OrderService {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
         AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
-        MallTradeCodeRequest payload = new MallTradeCodeRequest();
+        MallTradeCodeDTO payload = new MallTradeCodeDTO();
         payload.setTradeCode(code);
         return ClientResponseResolver.call(
                 log,
@@ -164,7 +163,7 @@ public class OrderService {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
         AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
-        MallTradeCodeRequest payload = new MallTradeCodeRequest();
+        MallTradeCodeDTO payload = new MallTradeCodeDTO();
         payload.setTradeCode(code);
         ApiResponse<Object> primary = ClientResponseResolver.call(
                 log,
@@ -265,7 +264,6 @@ public class OrderService {
         boolean anonymousValue = anonymous != null && anonymous;
         List<OrderEvaluateProductItemDTO> rawDetails = itemReviews == null ? List.of() : itemReviews;
         List<OrderEvaluateProductItemDTO> productCommentList = new ArrayList<>();
-        List<OrderItemEvaluateDTO> evaluatedItems = new ArrayList<>();
         for (OrderEvaluateProductItemDTO detail : rawDetails) {
             if (detail == null) {
                 continue;
@@ -286,12 +284,6 @@ public class OrderService {
             comment.setImages(detail.getImages() == null ? List.of() : detail.getImages());
             comment.setIsAnonymous(detail.getIsAnonymous() != null ? detail.getIsAnonymous() : anonymousValue);
             productCommentList.add(comment);
-
-            OrderItemEvaluateDTO item = new OrderItemEvaluateDTO();
-            item.setProductId(parseLong(productId));
-            item.setRating(normalizedScore);
-            item.setContent(normalizedItemContent);
-            evaluatedItems.add(item);
         }
         AssertUtil.notEmpty(productCommentList, HttpStatus.OK, "INVALID_REVIEW_ITEMS", "商品评价列表不能为空");
         OrderEvaluateDTO payload = new OrderEvaluateDTO();
@@ -299,8 +291,44 @@ public class OrderService {
         payload.setProductCommentList(productCommentList);
         payload.setLogisticsScore(score);
         payload.setServiceScore(score);
-        payload.setItems(evaluatedItems);
         return submitOrderReviewCall(userId, () -> mallOrderClient.evaluate(payload));
+    }
+
+    public ApiResponse<Object> viewOrderReview(Long userId, String orderCode) {
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
+        String code = orderCode == null ? "" : orderCode.trim();
+        AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
+        return ClientResponseResolver.call(
+                log,
+                "order.api.evaluate.query",
+                userId,
+                () -> queryOrderReviewRaw(code),
+                raw -> toApiResponse(raw, "ORDER_REVIEW_QUERY_FAILED", "查看评价失败", true),
+                "ORDER_REVIEW_QUERY_FAILED",
+                "查看评价失败（订单服务不可用或接口不匹配）"
+        );
+    }
+
+    private Object queryOrderReviewRaw(String code) {
+        Exception last = null;
+        List<java.util.function.Supplier<Object>> variants = List.of(
+                () -> mallOrderClient.getProductCommentByTradeCode(code),
+                () -> mallOrderClient.getProductCommentByTradeCodeWithTradeCode(code),
+                () -> mallOrderClient.getProductCommentByTradeCodeWithCode(code),
+                () -> mallOrderClient.getProductCommentByTradeCodePost(Map.of("tradeCode", code)),
+                () -> mallOrderClient.getProductCommentByTradeCodePost(Map.of("code", code))
+        );
+        for (java.util.function.Supplier<Object> variant : variants) {
+            try {
+                return variant.get();
+            } catch (Exception e) {
+                last = e;
+            }
+        }
+        if (last != null) {
+            throw new RuntimeException(last);
+        }
+        return null;
     }
 
     private ApiResponse<Object> applyAfterSaleCall(Long userId, java.util.function.Supplier<Object> remoteCall) {
@@ -362,7 +390,7 @@ public class OrderService {
         return ApiResponse.ok(data);
     }
 
-    private ApiResponse<String> submitOrderToRemote(Long userId, MallOrderSubmitRequest request) {
+    private ApiResponse<String> submitOrderToRemote(Long userId, MallOrderSubmitDTO request) {
         return ClientResponseResolver.call(
                 log,
                 "order.api.submit",
@@ -374,12 +402,12 @@ public class OrderService {
         );
     }
 
-    private MallOrderSubmitRequest buildSubmitRequestFromConfirmData(Object confirmData, List<String> cartItemIds) {
+    private MallOrderSubmitDTO buildSubmitRequestFromConfirmData(Object confirmData, List<String> cartItemIds) {
         Map<String, Object> root = toStringObjectMap(confirmData);
         Map<String, Object> submitDto = root != null ? toStringObjectMap(root.get("orderSubmitDTO")) : null;
         Map<String, Object> submitBasis = submitDto != null ? submitDto : root;
 
-        MallOrderSubmitRequest req = new MallOrderSubmitRequest();
+        MallOrderSubmitDTO req = new MallOrderSubmitDTO();
         if (submitBasis != null) {
             String tradeCode = firstNonBlankString(submitBasis, List.of("tradeCode"));
             if (tradeCode == null) {
@@ -405,19 +433,19 @@ public class OrderService {
         return req;
     }
 
-    private MallOrderConfirmRequest buildConfirmOrderRequest(List<String> cartItemIds) {
+    private MallOrderConfirmDTO buildConfirmOrderRequest(List<String> cartItemIds) {
         List<String> ids = normalizeIdList(cartItemIds);
-        List<MallOrderConfirmRequest.Item> items = new ArrayList<>();
+        List<MallOrderConfirmDTO.Item> items = new ArrayList<>();
         for (String id : ids) {
             Long cartId = parseLong(id);
             if (cartId == null) {
                 continue;
             }
-            MallOrderConfirmRequest.Item item = new MallOrderConfirmRequest.Item();
+            MallOrderConfirmDTO.Item item = new MallOrderConfirmDTO.Item();
             item.setShoppingCartId(cartId);
             items.add(item);
         }
-        MallOrderConfirmRequest req = new MallOrderConfirmRequest();
+        MallOrderConfirmDTO req = new MallOrderConfirmDTO();
         req.setItems(items);
         req.setCouponIds(List.of());
         return req;
@@ -441,16 +469,16 @@ public class OrderService {
         return firstNonNullLong(first, List.of("id", "deliveryAddressId", "addressId"));
     }
 
-    private List<MallOrderSubmitRequest.Item> buildSettlementItemsFromCartIds(List<String> cartItemIds, Map<String, Object> confirmData) {
+    private List<MallOrderSubmitDTO.Item> buildSettlementItemsFromCartIds(List<String> cartItemIds, Map<String, Object> confirmData) {
         List<String> ids = normalizeIdList(cartItemIds);
-        List<MallOrderSubmitRequest.Item> items = new ArrayList<>();
+        List<MallOrderSubmitDTO.Item> items = new ArrayList<>();
         for (String id : ids) {
             Long cartId = parseLong(id);
             if (cartId == null) {
                 continue;
             }
             Long couponId = resolveCouponIdForCart(confirmData, cartId);
-            MallOrderSubmitRequest.Item it = new MallOrderSubmitRequest.Item();
+            MallOrderSubmitDTO.Item it = new MallOrderSubmitDTO.Item();
             it.setShoppingCartId(cartId);
             it.setCouponId(couponId);
             items.add(it);

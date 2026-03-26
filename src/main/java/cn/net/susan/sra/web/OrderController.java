@@ -116,6 +116,13 @@ public class OrderController {
         );
     }
 
+    @PostMapping("/review/view")
+    public ApiResponse<Object> viewReview(@Valid @RequestBody OrderOperateDTO req) {
+        String tradeCode = req != null ? req.getTradeCode() : null;
+        AssertUtil.hasText(tradeCode, HttpStatus.OK, "INVALID_TRADE_CODE", "订单编码不能为空");
+        return orderService.viewOrderReview(UserContextHolder.getUserId(), tradeCode);
+    }
+
     /**
      * 执行 mockPaySuccess
      *
