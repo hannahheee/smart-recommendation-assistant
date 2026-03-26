@@ -513,13 +513,7 @@ public class ShoppingAssistantService {
             return false;
         }
         String s = message.replaceAll("\\s+", "");
-        if (!s.contains("订单")) {
-            return false;
-        }
-        if (s.contains("确认收货") || s.contains("收货") || s.contains("签收")) {
-            return true;
-        }
-        return false;
+        return s.contains("确认收货") || s.contains("收货") || s.contains("签收");
     }
 
     private boolean isAfterSaleIntent(String message) {
@@ -527,9 +521,6 @@ public class ShoppingAssistantService {
             return false;
         }
         String s = message.replaceAll("\\s+", "");
-        if (!s.contains("订单")) {
-            return false;
-        }
         return s.contains("退货") || s.contains("退款") || s.contains("售后") || s.contains("申请售后") || s.contains("申请退货") || s.contains("申请退款");
     }
 

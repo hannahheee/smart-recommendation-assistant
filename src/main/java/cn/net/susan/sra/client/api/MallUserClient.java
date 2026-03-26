@@ -14,8 +14,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 @FeignClient(name = "mall-user-api", contextId = "userFeignClient")
 public interface MallUserClient {
 
-    @GetMapping("/v1/user/profile")
-    Map<String, Object> getProfile(@RequestParam("userId") Long userId);
+    @GetMapping("/api/auth/v1/web/user/info")
+    Map<String, Object> getCurrentUserInfo();
 
     /**
      * 分页查询用户浏览记录

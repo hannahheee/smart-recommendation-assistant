@@ -1,8 +1,10 @@
 package cn.net.susan.sra.client.api;
 
 import cn.net.susan.sra.client.dto.MallOrderConfirmRequest;
+import cn.net.susan.sra.client.dto.OrderEvaluateDTO;
 import cn.net.susan.sra.client.dto.MallOrderSubmitRequest;
 import cn.net.susan.sra.client.dto.MallTradeCodeRequest;
+import java.util.Map;
 import org.springframework.cloud.openfeign.FeignClient;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -48,4 +50,16 @@ public interface MallOrderClient {
 
     @PostMapping("/v1/mobile/trade/confirmReceive/{code}")
     Object confirmReceiveByCode(@PathVariable("code") String code);
+
+    @PostMapping("/v1/mobile/trade/returnRefund/apply")
+    Object applyReturnRefundByTrade(@RequestBody Map<String, Object> body);
+
+    @PostMapping("/v1/mobile/returnRefund/apply")
+    Object applyReturnRefund(@RequestBody Map<String, Object> body);
+
+    @PostMapping("/v1/mobile/afterSale/returnRefund/apply")
+    Object applyReturnRefundByAfterSale(@RequestBody Map<String, Object> body);
+
+    @PostMapping("/v1/mobile/trade/evaluate")
+    Object evaluate(@RequestBody OrderEvaluateDTO body);
 }

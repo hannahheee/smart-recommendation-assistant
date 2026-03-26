@@ -1,6 +1,7 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.client.api.MallOrderClient;
+import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
 import cn.net.susan.sra.client.dto.MallOrderConfirmRequest;
 import cn.net.susan.sra.client.dto.MallOrderSubmitRequest;
 import cn.net.susan.sra.domain.ApiResponse;
@@ -271,14 +272,17 @@ class OrderServiceTest {
     @Test
     void receiveOrder_shouldFallbackToConfirmReceive_whenReceiveThrows() {
         when(mallOrderClient.receive(any())).thenThrow(new RuntimeException("boom"));
+        when(mallOrderClient.confirmReceive(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
         OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
 
         ApiResponse<Object> resp = service.receiveOrder(1L, "ORDER123");
 
-        assertFalse(resp.isSuccess());
-        assertEquals("ORDER_RECEIVE_FAILED", resp.getCode());
+        assertTrue(resp.isSuccess());
         verify(mallOrderClient).receive(argThat(body -> body != null && "ORDER123".equals(body.getTradeCode())));
-        verify(mallOrderClient, never()).confirmReceive(any());
+        verify(mallOrderClient).confirmReceive(argThat(body -> body != null && "ORDER123".equals(body.getTradeCode())));
     }
 
     @Test
@@ -292,12 +296,72 @@ class OrderServiceTest {
 
     @Test
     void applyAfterSale_shouldReturnOk_whenReasonBlank() {
+        when(mallOrderClient.applyReturnRefundByTrade(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
         OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
 
         ApiResponse<Object> resp = service.applyAfterSale(1L, "ORDER123", " ");
 
         assertTrue(resp.isSuccess());
+        verify(mallOrderClient).applyReturnRefundByTrade(argThat(body ->
+                body != null
+                        && "ORDER123".equals(String.valueOf(body.get("tradeCode")))
+                        && String.valueOf(body.get("reason")).contains("用户发起退货/售后申请")
+        ));
+    }
+
+    @Test
+    void submitOrderReview_shouldFail_whenScoreOutOfRange() {
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        BusinessException ex = assertThrows(BusinessException.class, () ->
+                service.submitOrderReview(1L, "ORDER123", 6, "很好", false, List.of(), List.of())
+        );
+        assertEquals("INVALID_REVIEW_SCORE", ex.getCode());
         verifyNoInteractions(mallOrderClient);
+    }
+
+    @Test
+    void submitOrderReview_shouldCallEvaluateEndpoint_whenValidArgs() {
+        when(mallOrderClient.evaluate(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.submitOrderReview(
+                1L,
+                "ORDER123",
+                5,
+                "发货快，商品很好",
+                true,
+                List.of("http://img.example/review1.jpg"),
+                List.of(buildReviewItem("1001", 5, "非常好", true))
+        );
+
+        assertTrue(resp.isSuccess());
+        verify(mallOrderClient).evaluate(argThat(body ->
+                body != null
+                        && "ORDER123".equals(body.getTradeCode())
+                        && body.getProductCommentList() != null
+                        && body.getProductCommentList().size() == 1
+                        && Integer.valueOf(5).equals(body.getProductCommentList().get(0).getRating())
+                        && body.getItems() != null
+                        && body.getItems().size() == 1
+                        && Long.valueOf(1001L).equals(body.getItems().get(0).getProductId())
+        ));
+    }
+
+    private OrderEvaluateProductItemDTO buildReviewItem(String productId, Integer rating, String content, Boolean isAnonymous) {
+        OrderEvaluateProductItemDTO item = new OrderEvaluateProductItemDTO();
+        item.setProductId(productId);
+        item.setRating(rating);
+        item.setContent(content);
+        item.setIsAnonymous(isAnonymous);
+        item.setImages(List.of());
+        return item;
     }
 
     @Test

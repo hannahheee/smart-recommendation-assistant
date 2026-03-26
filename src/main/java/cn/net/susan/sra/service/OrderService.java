@@ -1,6 +1,9 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.client.api.MallOrderClient;
+import cn.net.susan.sra.client.dto.OrderEvaluateDTO;
+import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
+import cn.net.susan.sra.client.dto.OrderItemEvaluateDTO;
 import cn.net.susan.sra.client.dto.MallOrderConfirmRequest;
 import cn.net.susan.sra.client.dto.MallOrderSubmitRequest;
 import cn.net.susan.sra.client.dto.MallTradeCodeRequest;
@@ -11,6 +14,7 @@ import cn.net.susan.sra.util.AssertUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -162,11 +166,28 @@ public class OrderService {
         AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
         MallTradeCodeRequest payload = new MallTradeCodeRequest();
         payload.setTradeCode(code);
-        return ClientResponseResolver.call(
+        ApiResponse<Object> primary = ClientResponseResolver.call(
                 log,
                 "order.api.receive",
                 userId,
                 () -> mallOrderClient.receive(payload),
+                raw -> toApiResponse(raw, "ORDER_RECEIVE_FAILED", "确认收货失败", true),
+                resp -> {
+                    String message = resp != null ? resp.getMessage() : null;
+                    String m = message != null ? message.trim() : "";
+                    return m.isEmpty() ? null : ApiResponse.fail("ORDER_RECEIVE_FAILED", m);
+                },
+                "ORDER_RECEIVE_FAILED",
+                "确认收货失败（订单服务不可用或接口不匹配）"
+        );
+        if (primary != null && primary.isSuccess()) {
+            return primary;
+        }
+        return ClientResponseResolver.call(
+                log,
+                "order.api.receive",
+                userId,
+                () -> mallOrderClient.confirmReceive(payload),
                 raw -> toApiResponse(raw, "ORDER_RECEIVE_FAILED", "确认收货失败", true),
                 resp -> {
                     String message = resp != null ? resp.getMessage() : null;
@@ -192,9 +213,128 @@ public class OrderService {
         AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
         String r = reason == null ? "" : reason.trim();
         String normalizedReason = r.isEmpty() ? "用户发起退货/售后申请" : r;
-        Map<String, Object> data = Map.of("tradeCode", code, "reason", normalizedReason);
-        log.info("order.api.after_sale.apply accepted, userId={}", userId);
-        return ApiResponse.ok(data);
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("tradeCode", code);
+        payload.put("orderCode", code);
+        payload.put("code", code);
+        payload.put("reason", normalizedReason);
+
+        ApiResponse<Object> resp1 = applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnRefundByTrade(payload));
+        if (resp1 != null && resp1.isSuccess()) {
+            return resp1;
+        }
+
+        ApiResponse<Object> resp2 = applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnRefund(payload));
+        if (resp2 != null && resp2.isSuccess()) {
+            return resp2;
+        }
+
+        return applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnRefundByAfterSale(payload));
+    }
+
+/**
+ * 执行 submitOrderReview
+ *
+ * @param userId 参数
+ * @param orderCode 参数
+ * @param score 参数
+ * @param content 参数
+ * @param anonymous 参数
+ * @param images 参数
+ * @param itemReviews 参数
+ * @return 返回值
+ */
+    public ApiResponse<Object> submitOrderReview(
+            Long userId,
+            String orderCode,
+            Integer score,
+            String content,
+            Boolean anonymous,
+            List<String> images,
+            List<OrderEvaluateProductItemDTO> itemReviews
+    ) {
+        AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
+        String code = orderCode == null ? "" : orderCode.trim();
+        AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
+        AssertUtil.notNull(score, HttpStatus.OK, "INVALID_REVIEW_SCORE", "评分不能为空");
+        AssertUtil.isTrue(score >= 1 && score <= 5, HttpStatus.OK, "INVALID_REVIEW_SCORE", "评分必须在1~5之间");
+        String normalizedContent = content == null ? "" : content.trim();
+        if (normalizedContent.isEmpty()) {
+            normalizedContent = "商品符合预期，整体满意。";
+        }
+        boolean anonymousValue = anonymous != null && anonymous;
+        List<OrderEvaluateProductItemDTO> rawDetails = itemReviews == null ? List.of() : itemReviews;
+        List<OrderEvaluateProductItemDTO> productCommentList = new ArrayList<>();
+        List<OrderItemEvaluateDTO> evaluatedItems = new ArrayList<>();
+        for (OrderEvaluateProductItemDTO detail : rawDetails) {
+            if (detail == null) {
+                continue;
+            }
+            String productId = detail.getProductId() == null ? "" : detail.getProductId().trim();
+            if (productId.isEmpty()) {
+                continue;
+            }
+            Integer itemScore = detail.getRating();
+            int normalizedScore = itemScore == null ? score : Math.max(1, Math.min(5, itemScore));
+            String itemContent = detail.getContent() == null ? "" : detail.getContent().trim();
+            String normalizedItemContent = itemContent.isEmpty() ? normalizedContent : itemContent;
+
+            OrderEvaluateProductItemDTO comment = new OrderEvaluateProductItemDTO();
+            comment.setProductId(productId);
+            comment.setRating(normalizedScore);
+            comment.setContent(normalizedItemContent);
+            comment.setImages(detail.getImages() == null ? List.of() : detail.getImages());
+            comment.setIsAnonymous(detail.getIsAnonymous() != null ? detail.getIsAnonymous() : anonymousValue);
+            productCommentList.add(comment);
+
+            OrderItemEvaluateDTO item = new OrderItemEvaluateDTO();
+            item.setProductId(parseLong(productId));
+            item.setRating(normalizedScore);
+            item.setContent(normalizedItemContent);
+            evaluatedItems.add(item);
+        }
+        AssertUtil.notEmpty(productCommentList, HttpStatus.OK, "INVALID_REVIEW_ITEMS", "商品评价列表不能为空");
+        OrderEvaluateDTO payload = new OrderEvaluateDTO();
+        payload.setTradeCode(code);
+        payload.setProductCommentList(productCommentList);
+        payload.setLogisticsScore(score);
+        payload.setServiceScore(score);
+        payload.setItems(evaluatedItems);
+        return submitOrderReviewCall(userId, () -> mallOrderClient.evaluate(payload));
+    }
+
+    private ApiResponse<Object> applyAfterSaleCall(Long userId, java.util.function.Supplier<Object> remoteCall) {
+        return ClientResponseResolver.call(
+                log,
+                "order.api.after_sale.apply",
+                userId,
+                remoteCall,
+                raw -> toApiResponse(raw, "AFTER_SALE_APPLY_FAILED", "退货退款申请失败", true),
+                resp -> {
+                    String message = resp != null ? resp.getMessage() : null;
+                    String m = message != null ? message.trim() : "";
+                    return m.isEmpty() ? null : ApiResponse.fail("AFTER_SALE_APPLY_FAILED", m);
+                },
+                "AFTER_SALE_APPLY_FAILED",
+                "退货退款申请失败（订单服务不可用或接口不匹配）"
+        );
+    }
+
+    private ApiResponse<Object> submitOrderReviewCall(Long userId, java.util.function.Supplier<Object> remoteCall) {
+        return ClientResponseResolver.call(
+                log,
+                "order.api.evaluate",
+                userId,
+                remoteCall,
+                raw -> toApiResponse(raw, "ORDER_REVIEW_SUBMIT_FAILED", "提交评价失败", true),
+                resp -> {
+                    String message = resp != null ? resp.getMessage() : null;
+                    String m = message != null ? message.trim() : "";
+                    return m.isEmpty() ? null : ApiResponse.fail("ORDER_REVIEW_SUBMIT_FAILED", m);
+                },
+                "ORDER_REVIEW_SUBMIT_FAILED",
+                "提交评价失败（订单服务不可用或接口不匹配）"
+        );
     }
 
 /**

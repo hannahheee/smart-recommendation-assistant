@@ -1,6 +1,7 @@
 package cn.net.susan.sra.tool;
 
 import cn.net.susan.sra.domain.ApiResponse;
+import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
 import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.OrderService;
 
@@ -114,5 +115,28 @@ public class OrderTools {
     @Tool(description = "申请退货/售后。参数：userId、orderCode、reason。返回 ApiResponse：success、code、message、data(申请结果)。")
     public ApiResponse<Object> applyAfterSaleDetailed(Long userId, String orderCode, String reason) {
         return orderService.applyAfterSale(userId, orderCode, reason);
+    }
+
+    /**
+     * 执行 submitOrderReviewDetailed
+     *
+     * @param userId      参数
+     * @param orderCode   参数
+     * @param score       参数
+     * @param content     参数
+     * @param anonymous   参数
+     * @param itemReviews 参数
+     * @return 返回值
+     */
+    @Tool(description = "提交订单商品评价。参数：userId、orderCode、score(1~5)、content、anonymous、itemReviews。返回 ApiResponse：success、code、message、data(评价结果)。")
+    public ApiResponse<Object> submitOrderReviewDetailed(
+            Long userId,
+            String orderCode,
+            Integer score,
+            String content,
+            Boolean anonymous,
+            List<OrderEvaluateProductItemDTO> itemReviews
+    ) {
+        return orderService.submitOrderReview(userId, orderCode, score, content, anonymous, List.of(), itemReviews);
     }
 }
