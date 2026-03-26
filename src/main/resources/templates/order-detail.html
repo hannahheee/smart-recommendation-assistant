@@ -483,7 +483,7 @@
                 return { tab: "ALL", label: "已退货", color: "var(--text-secondary)" };
             }
             if (enumVal === 7) {
-                return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" };
+                return { tab: "FINISHED", label: "待评价", color: "var(--text-secondary)" };
             }
         }
         const s0 = String(rawStatus == null ? "" : rawStatus).trim();
@@ -1090,7 +1090,7 @@
             buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (statusTab === "FINISHED") {
-            if (statusLabel.includes("评价")) {
+            if (statusLabel.includes("已评价")) {
                 buttons.push(`<button type="button" data-action="viewReview" style="${primaryBtnStyle}">查看评价</button>`);
             } else {
                 buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);

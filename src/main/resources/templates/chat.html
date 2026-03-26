@@ -3255,8 +3255,11 @@
         if (label.includes("退货")) {
             return 90;
         }
-        if (label.includes("评价")) {
+        if (label.includes("已评价")) {
             return 70;
+        }
+        if (label.includes("待评价")) {
+            return 45;
         }
         if (label.includes("完成") || label.includes("成功") || tab === "FINISHED") {
             return 40;
@@ -3296,7 +3299,7 @@
                 return { tab: "ALL", label: "已退货", color: "var(--text-secondary)", rank: 90 };
             }
             if (enumVal === 7) {
-                return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)", rank: 70 };
+                return { tab: "FINISHED", label: "待评价", color: "var(--text-secondary)", rank: 45 };
             }
         }
         const s0 = String(rawStatus == null ? "" : rawStatus).trim();
@@ -4456,7 +4459,7 @@
             buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
         }
         if (statusTab === "FINISHED") {
-            if (statusLabel.includes("评价")) {
+            if (statusLabel.includes("已评价")) {
                 buttons.push(`<button type="button" data-action="viewReview" style="${primaryBtnStyle}">查看评价</button>`);
             } else {
                 buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
