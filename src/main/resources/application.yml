@@ -118,7 +118,7 @@ spring:
       api-key: ${DASHSCOPE_API_KEY}
       chat:
         options:
-          model: qwen3-max
+          model: ${SRA_DASHSCOPE_CHAT_MODEL:qwen-plus-latest}
       embedding:
         options:
-          model: text-embedding-v2
+          model: ${SRA_DASHSCOPE_EMBEDDING_MODEL:text-embedding-v2}

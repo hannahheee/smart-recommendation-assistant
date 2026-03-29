@@ -133,13 +133,25 @@ class ShoppingAssistantOrderActionTest {
     @Test
     void handleOrderAction_shouldApplyAfterSale_whenUserAsksReturnWithOrderNo() {
         ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
-        when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "不想要了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+        when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "RETURN_REFUND", "不想要了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
         String answer = service.handleOrderAction(1L, "申请退货 订单 ORDER123 原因：不想要了");
 
         assertTrue(answer.contains("退货"));
         assertTrue(answer.contains("ORDER123"));
-        verify(orderTools).applyAfterSaleDetailed(1L, "ORDER123", "不想要了");
+        verify(orderTools).applyAfterSaleDetailed(1L, "ORDER123", "RETURN_REFUND", "不想要了");
+    }
+
+    @Test
+    void handleOrderAction_shouldApplyOnlyRefund_whenUserAsksRefundWithOrderNo() {
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "ONLY_REFUND", "商品降价了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        String answer = service.handleOrderAction(1L, "申请退款 订单 ORDER123 原因：商品降价了");
+
+        assertTrue(answer.contains("仅退款"));
+        assertTrue(answer.contains("ORDER123"));
+        verify(orderTools).applyAfterSaleDetailed(1L, "ORDER123", "ONLY_REFUND", "商品降价了");
     }
 
     @Test
@@ -149,6 +161,6 @@ class ShoppingAssistantOrderActionTest {
         String answer = service.handleOrderAction(1L, "申请退款");
 
         assertTrue(answer.contains("订单号"));
-        verify(orderTools, never()).applyAfterSaleDetailed(eq(1L), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
+        verify(orderTools, never()).applyAfterSaleDetailed(eq(1L), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.any());
     }
 }

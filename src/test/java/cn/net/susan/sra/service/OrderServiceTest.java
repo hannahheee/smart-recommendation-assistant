@@ -256,22 +256,7 @@ class OrderServiceTest {
     }
 
     @Test
-    void receiveOrder_shouldCallReceive_whenClientReturnsWrappedSuccess() {
-        when(mallOrderClient.receive(any())).thenReturn(Map.of(
-                "success", true,
-                "data", Map.of("ok", true)
-        ));
-        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
-
-        ApiResponse<Object> resp = service.receiveOrder(1L, "ORDER123");
-
-        assertTrue(resp.isSuccess());
-        verify(mallOrderClient).receive(any());
-    }
-
-    @Test
-    void receiveOrder_shouldFallbackToConfirmReceive_whenReceiveThrows() {
-        when(mallOrderClient.receive(any())).thenThrow(new RuntimeException("boom"));
+    void receiveOrder_shouldCallConfirmReceive_whenClientReturnsWrappedSuccess() {
         when(mallOrderClient.confirmReceive(any())).thenReturn(Map.of(
                 "success", true,
                 "data", Map.of("ok", true)
@@ -281,7 +266,17 @@ class OrderServiceTest {
         ApiResponse<Object> resp = service.receiveOrder(1L, "ORDER123");
 
         assertTrue(resp.isSuccess());
-        verify(mallOrderClient).receive(argThat(body -> body != null && "ORDER123".equals(body.getTradeCode())));
+        verify(mallOrderClient).confirmReceive(argThat(body -> body != null && "ORDER123".equals(body.getTradeCode())));
+    }
+
+    @Test
+    void receiveOrder_shouldReturnFail_whenConfirmReceiveThrows() {
+        when(mallOrderClient.confirmReceive(any())).thenThrow(new RuntimeException("boom"));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.receiveOrder(1L, "ORDER123");
+
+        assertFalse(resp.isSuccess());
         verify(mallOrderClient).confirmReceive(argThat(body -> body != null && "ORDER123".equals(body.getTradeCode())));
     }
 
@@ -296,7 +291,7 @@ class OrderServiceTest {
 
     @Test
     void applyAfterSale_shouldReturnOk_whenReasonBlank() {
-        when(mallOrderClient.applyReturnRefundByTrade(any())).thenReturn(Map.of(
+        when(mallOrderClient.applyReturnByTrade(any())).thenReturn(Map.of(
                 "success", true,
                 "data", Map.of("ok", true)
         ));
@@ -305,10 +300,34 @@ class OrderServiceTest {
         ApiResponse<Object> resp = service.applyAfterSale(1L, "ORDER123", " ");
 
         assertTrue(resp.isSuccess());
-        verify(mallOrderClient).applyReturnRefundByTrade(argThat(body ->
+        verify(mallOrderClient).applyReturnByTrade(argThat(body ->
                 body != null
-                        && "ORDER123".equals(String.valueOf(body.get("tradeCode")))
-                        && String.valueOf(body.get("reason")).contains("用户发起退货/售后申请")
+                        && "ORDER123".equals(body.getTradeCode())
+                        && body.getRefundType() != null
+                        && body.getRefundType() == 2
+                        && body.getImages() != null
+                        && body.getImages().isEmpty()
+                        && String.valueOf(body.getContent()).contains("用户发起退货退款申请")
+        ));
+    }
+
+    @Test
+    void applyAfterSale_shouldCallOnlyRefundEndpoint_whenTypeIsOnlyRefund() {
+        when(mallOrderClient.applyReturnByTrade(any())).thenReturn(Map.of(
+                "success", true,
+                "data", Map.of("ok", true)
+        ));
+        OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
+
+        ApiResponse<Object> resp = service.applyAfterSale(1L, "ORDER123", "", "ONLY_REFUND");
+
+        assertTrue(resp.isSuccess());
+        verify(mallOrderClient).applyReturnByTrade(argThat(body ->
+                body != null
+                        && "ORDER123".equals(body.getTradeCode())
+                        && body.getRefundType() != null
+                        && body.getRefundType() == 1
+                        && String.valueOf(body.getContent()).contains("用户发起仅退款申请")
         ));
     }
 

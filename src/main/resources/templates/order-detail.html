@@ -102,6 +102,7 @@
                 <div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">加载中...</div>
             </div>
         </div>
+        <div id="orderAfterSaleWrap" style="margin-top: 1rem;"></div>
     </div>
 </div>
 
@@ -460,6 +461,19 @@
             .replaceAll("'", "&#039;");
     }
 
+    function sanitizeSpecText(value) {
+        const raw = String(value == null ? "" : value).trim();
+        if (!raw) {
+            return "";
+        }
+        const parts = raw.split(/[\s,，;；|]+/).map(it => String(it || "").trim()).filter(Boolean);
+        const cleanedParts = parts
+            .map(part => part.replace(/\uFFFD+/g, "").trim())
+            .filter(part => part && !/^[:：]+$/.test(part));
+        const merged = cleanedParts.join(" ").trim();
+        return merged || raw.replace(/\uFFFD+/g, "").trim();
+    }
+
     function normalizeOrderStatus(rawStatus, statusName, orderStatus) {
         const enumRaw = orderStatus != null ? String(orderStatus).trim() : "";
         const enumVal = enumRaw && /^\d+$/.test(enumRaw) ? Number(enumRaw) : null;
@@ -483,28 +497,49 @@
                 return { tab: "ALL", label: "已退货", color: "var(--text-secondary)" };
             }
             if (enumVal === 7) {
-                return { tab: "FINISHED", label: "待评价", color: "var(--text-secondary)" };
+                return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" };
+            }
+            if (enumVal === 8) {
+                return { tab: "ALL", label: "退货申请", color: "#F59E0B" };
             }
         }
         const s0 = String(rawStatus == null ? "" : rawStatus).trim();
         const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
         if (!s) {
-            return { tab: "ALL", label: "订单处理中", color: "var(--text-secondary)" };
+            return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
+        }
+        if (s.includes("已支付") || s.includes("paid") || s.includes("pay_success")) {
+            return { tab: "WAIT_DELIVERY", label: s1 || "已支付", color: "#3B82F6" };
+        }
+        if (s.includes("取消") || s.includes("已取消") || s.includes("closed") || s.includes("close") || s.includes("cancel")) {
+            return { tab: "ALL", label: "已取消", color: "#EF4444" };
+        }
+        if (s.includes("已评价") || s.includes("reviewed") || s.includes("rated")) {
+            return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" };
+        }
+        if ((s.includes("订单") && s.includes("处理中")) || s.includes("processing")) {
+            return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
         }
         if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
-            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
+            return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
         }
         if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
-            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" };
         }
         if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
-            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981" };
+            return { tab: "WAIT_RECEIVE", label: "已发货", color: "#10B981" };
         }
         if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
             return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
         }
-        return { tab: "ALL", label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+        if (s.includes("退货申请") || s.includes("申请退货") || s.includes("return_apply") || s.includes("refund_apply") || s === "8") {
+            return { tab: "ALL", label: "退货申请", color: "#F59E0B" };
+        }
+        if (s.includes("已退货") || s.includes("退货成功") || s.includes("returned") || s.includes("return_success") || s.includes("已退款") || s.includes("退款成功") || s.includes("refunded") || s.includes("refund_success") || s.includes("return") || s.includes("refund") || s === "6") {
+            return { tab: "ALL", label: "已退货", color: "var(--text-secondary)" };
+        }
+        return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
     }
 
     function extractOrderItems(order) {
@@ -579,6 +614,135 @@
 
     let currentUserId = null;
     let lastOrderDetailSnapshot = null;
+    const orderStatusOverrideMap = new Map();
+    const orderAfterSaleRecordMap = new Map();
+    let expandedAfterSaleDetailOrderCode = "";
+
+    function setOrderStatusOverride(orderCode, statusInfo) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return;
+        }
+        if (!statusInfo || typeof statusInfo !== "object") {
+            orderStatusOverrideMap.delete(code);
+            return;
+        }
+        orderStatusOverrideMap.set(code, {
+            tab: String(statusInfo.tab || "ALL"),
+            label: String(statusInfo.label || ""),
+            color: String(statusInfo.color || "var(--text-secondary)")
+        });
+    }
+
+    function getOrderStatusOverride(orderCode) {
+        const code = String(orderCode || "").trim();
+        if (!code) {
+            return null;
+        }
+        return orderStatusOverrideMap.get(code) || null;
+    }
+
+    function upsertOrderAfterSaleRecord(orderCode, patch) {
+        const code = String(orderCode || "").trim();
+        if (!code || !patch || typeof patch !== "object") {
+            return;
+        }
+        const oldVal = orderAfterSaleRecordMap.get(code) || {};
+        orderAfterSaleRecordMap.set(code, { ...oldVal, ...patch, orderCode: code });
+    }
+
+    function resolveOrderAfterSaleRecord(orderCode, order, statusInfo) {
+        const code = String(orderCode || "").trim();
+        const fromCache = code ? (orderAfterSaleRecordMap.get(code) || null) : null;
+        const base = order && typeof order === "object" ? order : {};
+        const reason = (fromCache && fromCache.reason ? String(fromCache.reason) : "") || pickFirstString(base, [
+            "description",
+            "returnReason",
+            "refundReason",
+            "afterSaleReason",
+            "reason",
+            "applyReason",
+            "applyDesc",
+            "content",
+            "problemDesc",
+            "problemDescription",
+            "remark"
+        ]);
+        const applyTime = (fromCache && fromCache.applyTime ? String(fromCache.applyTime) : "") || pickFirstString(base, [
+            "returnApplyTime",
+            "refundApplyTime",
+            "afterSaleApplyTime",
+            "applyTime",
+            "createTime",
+            "createdAt",
+            "updateTime",
+            "updatedAt"
+        ]) || new Date().toISOString();
+        const returnCode = (fromCache && fromCache.returnCode ? String(fromCache.returnCode) : "") || pickFirstString(base, [
+            "returnCode",
+            "returnNo",
+            "returnSn",
+            "applyCode",
+            "afterSaleCode",
+            "refundCode",
+            "code",
+            "sn"
+        ]);
+        const rawType = pickFirstString(base, [
+            "afterSaleType",
+            "serviceType",
+            "refundType",
+            "type"
+        ]) || (fromCache && fromCache.afterSaleType ? fromCache.afterSaleType : "");
+        const normalizedType = String(rawType || "").includes("ONLY") || String(rawType || "") === "1" ? "ONLY_REFUND" : "RETURN_REFUND";
+        const imagesRaw = base.images || base.imageList || base.evidenceImages || base.proofImages || (fromCache ? fromCache.images : null);
+        const images = Array.isArray(imagesRaw) ? imagesRaw.filter(Boolean).map(it => String(it)) : [];
+        const statusLabel = (statusInfo && statusInfo.label ? String(statusInfo.label) : "") || (fromCache && fromCache.statusLabel ? fromCache.statusLabel : "");
+        const hasAfterSale = !!fromCache || statusLabel.includes("退货") || statusLabel.includes("退款") || statusLabel.includes("售后") || !!reason;
+        if (!hasAfterSale) {
+            return null;
+        }
+        return {
+            orderCode: code,
+            returnCode,
+            reason: reason || "用户发起退货申请",
+            applyTime,
+            afterSaleType: normalizedType,
+            images,
+            statusLabel: statusLabel || "退货申请"
+        };
+    }
+
+    function buildOrderAfterSaleDetailHtml(record) {
+        if (!record) {
+            return "";
+        }
+        const typeLabel = String(record.afterSaleType || "") === "ONLY_REFUND" ? "仅退款" : "退货退款";
+        const imageHtml = Array.isArray(record.images) && record.images.length
+            ? `<div style="margin-top:0.65rem; display:flex; gap:0.5rem; flex-wrap:wrap;">
+                ${record.images.map(url => `<img src="${escapeHtml(url)}" alt="售后凭证" style="width:72px; height:72px; border-radius:0.6rem; object-fit:cover; border:1px solid var(--border-color);">`).join("")}
+            </div>`
+            : '<div style="margin-top:0.65rem; color:var(--text-secondary); font-size:0.84rem;">未上传凭证图片</div>';
+        return `
+            <div id="orderAfterSaleDetailPanel" style="margin-top:1rem; border:1px solid var(--border-color); border-radius:0.9rem; background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%); padding:0.95rem;">
+                <div style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
+                    <div>
+                        <div style="font-size:1rem; font-weight:900; color:var(--text-primary);">退货详情</div>
+                        <div style="margin-top:0.2rem; font-size:0.82rem; color:var(--text-secondary);">订单号：${escapeHtml(record.orderCode || "")}</div>
+                    </div>
+                    <div style="padding:0.22rem 0.55rem; border-radius:999px; background:#ECFDF5; color:#047857; font-size:0.76rem; font-weight:700;">${escapeHtml(record.statusLabel || "退货申请")}</div>
+                </div>
+                <div style="margin-top:0.75rem; display:grid; grid-template-columns:repeat(auto-fill,minmax(220px,1fr)); gap:0.5rem 0.9rem;">
+                    <div style="font-size:0.88rem; color:var(--text-secondary);">售后类型：<span style="color:var(--text-primary); font-weight:700;">${escapeHtml(typeLabel)}</span></div>
+                    <div style="font-size:0.88rem; color:var(--text-secondary);">申请时间：<span style="color:var(--text-primary); font-weight:700;">${escapeHtml(formatDateTime(record.applyTime) || "—")}</span></div>
+                    <div style="font-size:0.88rem; color:var(--text-secondary);">退货单号：<span style="color:var(--text-primary); font-weight:700;">${escapeHtml(record.returnCode || "—")}</span></div>
+                </div>
+                <div style="margin-top:0.7rem; font-size:0.88rem; color:var(--text-secondary);">问题描述</div>
+                <div style="margin-top:0.3rem; color:var(--text-primary); font-size:0.9rem; line-height:1.5;">${escapeHtml(record.reason || "—")}</div>
+                ${imageHtml}
+            </div>
+        `;
+    }
 
     function saveOrderDetailSnapshot(orderCode, order) {
         const code = String(orderCode || "").trim();
@@ -676,7 +840,26 @@
         }
     }
 
-    async function applyAfterSaleOnServer(userId, orderNo, reason) {
+    function resolveAfterSaleTypeFromPrompt(defaultType) {
+        const t = String(defaultType || "").trim();
+        if (t === "ONLY_REFUND" || t === "RETURN_REFUND") {
+            return t;
+        }
+        const input = window.prompt("请输入售后类型：仅退款 / 退货退款（默认：仅退款）", "仅退款");
+        if (input == null) {
+            return null;
+        }
+        const v = String(input || "").replace(/\s+/g, "");
+        if (!v || v === "仅退款" || v === "只退款" || v === "退款不退货") {
+            return "ONLY_REFUND";
+        }
+        if (v === "退货退款" || v === "退款退货" || v === "退货并退款") {
+            return "RETURN_REFUND";
+        }
+        return "ONLY_REFUND";
+    }
+
+    async function applyAfterSaleOnServer(userId, orderNo, reason, afterSaleType) {
         if (userId == null) {
             return { ok: false, message: "请先登录再操作" };
         }
@@ -689,7 +872,11 @@
                 method: "POST",
                 headers: { "Content-Type": "application/json", ...buildUserHeaders(userId) },
                 credentials: "include",
-                body: JSON.stringify({ tradeCode: code, reason: String(reason || "").trim() })
+                body: JSON.stringify({
+                    tradeCode: code,
+                    reason: String(reason || "").trim(),
+                    afterSaleType: String(afterSaleType || "ONLY_REFUND").trim()
+                })
             });
             const { json, empty } = await readJsonOrEmpty(resp);
             if (!resp.ok) {
@@ -791,7 +978,7 @@
             productId: pickFirstString(it, ["productId", "skuId", "id"]) || "",
             skuId: pickFirstString(it, ["skuId", "skuCode", "skuSn"]) || "",
             productName: pickFirstString(it, ["productName", "skuName", "name", "title"]) || "商品",
-            model: pickFirstString(it, ["model", "skuSpec", "spec", "attr", "attrs", "spData"]) || "",
+            model: sanitizeSpecText(pickFirstString(it, ["model", "skuSpec", "spec", "attr", "attrs", "spData"]) || ""),
             coverUrl: pickFirstString(it, ["coverUrl", "cover", "image", "img", "pic", "productPic"]) || "",
             score: 5,
             content: "商品符合描述，体验不错。"
@@ -1069,7 +1256,7 @@
         });
     }
 
-    function buildActionButtonsHtml(statusInfo, orderNo) {
+    function buildActionButtonsHtml(statusInfo, orderNo, options) {
         const st = statusInfo && typeof statusInfo === "object" ? statusInfo : { tab: String(statusInfo || ""), label: "" };
         const statusTab = String(st.tab || "");
         const statusLabel = String(st.label || "");
@@ -1080,6 +1267,11 @@
         const btnStyle = "padding:0.55rem 0.9rem; border-radius:0.75rem; border:1px solid var(--border-color); background:#fff; font-weight:700; cursor:pointer;";
         const primaryBtnStyle = btnStyle + " border-color: var(--primary-color); color: var(--primary-color);";
         const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
+        const hasAfterSale = !!(options && options.hasAfterSale);
+        const isReturned = statusLabel.includes("已退货") || statusLabel.includes("已退款") || statusLabel.includes("退款") || statusLabel.includes("退货申请");
+        const afterSaleAction = (hasAfterSale || isReturned)
+            ? `<button type="button" data-action="viewAfterSale" style="${btnStyle}">查看售后</button>`
+            : `<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`;
 
         const buttons = [];
         if (statusTab === "WAIT_PAY" || (statusTab === "WAIT_DELIVERY" && !statusLabel.includes("已支付"))) {
@@ -1087,7 +1279,7 @@
         }
         if (statusTab === "WAIT_RECEIVE") {
             buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
-            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
+            buttons.push(afterSaleAction);
         }
         if (statusTab === "FINISHED") {
             if (statusLabel.includes("已评价")) {
@@ -1095,10 +1287,13 @@
             } else {
                 buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
             }
-            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
+            buttons.push(afterSaleAction);
+        }
+        if (isReturned && statusTab !== "FINISHED") {
+            buttons.push(`<button type="button" data-action="viewAfterSale" style="${primaryBtnStyle}">查看售后</button>`);
         }
         if (!buttons.length) {
-            buttons.push(`<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
+            buttons.push(afterSaleAction);
         }
         return `
             <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border-color); display:flex; gap:0.6rem; justify-content:flex-end; flex-wrap:wrap;">
@@ -1109,11 +1304,15 @@
 
     function renderOrderDetail(payload) {
         const wrap = document.getElementById("orderDetailWrap");
+        const afterSaleWrap = document.getElementById("orderAfterSaleWrap");
         if (!wrap) {
             return;
         }
         if (!payload) {
             wrap.innerHTML = '<div style="padding: 1.25rem; color: var(--text-secondary); text-align: center;">未获取到订单详情</div>';
+            if (afterSaleWrap) {
+                afterSaleWrap.innerHTML = "";
+            }
             return;
         }
 
@@ -1133,6 +1332,9 @@
                         <div style="margin-top: 0.35rem; color: #7F1D1D;">${escapeHtml(order.message)}</div>
                     </div>
                 `;
+                if (afterSaleWrap) {
+                    afterSaleWrap.innerHTML = "";
+                }
                 return;
             }
         }
@@ -1142,7 +1344,10 @@
         const statusName = pickFirstString(order, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
         const statusCode = pickFirstString(order, ["status", "state"]);
         const orderStatus = pickFirstNumber(order, ["orderStatus"]) ?? pickFirstString(order, ["orderStatus"]);
-        const st = normalizeOrderStatus(statusCode, statusName, orderStatus);
+        const defaultStatus = normalizeOrderStatus(statusCode, statusName, orderStatus);
+        const st = getOrderStatusOverride(orderOpsCode) || defaultStatus;
+        const afterSaleRecord = resolveOrderAfterSaleRecord(orderOpsCode, order, st);
+        const showAfterSaleDetail = expandedAfterSaleDetailOrderCode === orderOpsCode;
         const totalAmount = pickFirstNumber(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]) ?? pickFirstString(order, ["payAmount", "totalAmount", "totalMoney", "amount", "orderAmount"]);
         const payType = pickFirstString(order, ["payTypeName", "payType", "paymentType", "payChannelName"]) || "在线支付";
         const receiverName = pickFirstString(order, ["receiverName", "consignee", "name"]);
@@ -1153,7 +1358,7 @@
         const itemsHtml = items.length
             ? items.map(it => {
                 const title = pickFirstString(it, ["productName", "skuName", "name", "title"]) || "商品";
-                const meta = pickFirstString(it, ["skuSpec", "spec", "model", "attr", "attrs", "spData"]) || "";
+                const meta = sanitizeSpecText(pickFirstString(it, ["skuSpec", "spec", "model", "attr", "attrs", "spData"]) || "");
                 const cover = pickFirstString(it, ["pic", "image", "img", "cover", "coverUrl", "productPic"]) || "https://images.unsplash.com/photo-1523275335684-37898b6baf30?auto=format&fit=crop&w=600&q=80";
                 const quantity = (() => {
                     const n = pickFirstNumber(it, ["quantity", "count", "num", "buyNum"]);
@@ -1216,8 +1421,11 @@
             </div>
 
             ${receiverHtml}
-            ${buildActionButtonsHtml(st, orderOpsCode)}
+            ${buildActionButtonsHtml(st, orderOpsCode, { hasAfterSale: !!afterSaleRecord || st.label.includes("已退货") || st.label.includes("已退款") || st.label.includes("退款") || st.label.includes("退货申请") })}
         `;
+        if (afterSaleWrap) {
+            afterSaleWrap.innerHTML = showAfterSaleDetail ? buildOrderAfterSaleDetailHtml(afterSaleRecord) : "";
+        }
 
         wrap.querySelectorAll("button[data-action]").forEach(btn => {
             btn.addEventListener("click", async () => {
@@ -1270,20 +1478,65 @@
                     return;
                 }
                 if (action === "afterSale") {
+                    const afterSaleType = resolveAfterSaleTypeFromPrompt("ONLY_REFUND");
+                    if (afterSaleType == null) {
+                        return;
+                    }
                     const reason = window.prompt("请输入退货/售后原因（可选）", "");
                     if (reason == null) {
                         return;
                     }
                     btn.disabled = true;
                     btn.textContent = "提交中...";
-                    const r = await applyAfterSaleOnServer(currentUserId, orderOpsCode, reason);
+                    const r = await applyAfterSaleOnServer(currentUserId, orderOpsCode, reason, afterSaleType);
                     if (!r || !r.ok) {
                         alert(r && r.message ? r.message : "申请售后失败");
                     } else {
-                        alert("已为你提交退货/售后申请，订单号：" + orderOpsCode + "。");
+                        const typeLabel = afterSaleType === "RETURN_REFUND" ? "退货退款" : "仅退款";
+                        alert("已为你提交" + typeLabel + "申请，订单号：" + orderOpsCode + "。");
+                        upsertOrderAfterSaleRecord(orderOpsCode, {
+                            afterSaleType,
+                            reason: String(reason || "").trim() || "用户发起售后申请",
+                            applyTime: new Date().toISOString(),
+                            statusLabel: afterSaleType === "RETURN_REFUND" ? "退货申请" : "售后处理中",
+                            images: [],
+                            returnCode: ""
+                        });
+                        if (afterSaleType === "RETURN_REFUND") {
+                            setOrderStatusOverride(orderOpsCode, { tab: "ALL", label: "退货申请", color: "#F59E0B" });
+                        }
                     }
                     const result = await fetchOrderDetailFromMall(orderOpsCode);
                     renderOrderDetail(result && result.ok ? result.data : (result ? result.raw : null));
+                    return;
+                }
+                if (action === "viewAfterSale") {
+                    if (expandedAfterSaleDetailOrderCode === orderOpsCode) {
+                        expandedAfterSaleDetailOrderCode = "";
+                        renderOrderDetail(order);
+                        return;
+                    }
+                    btn.disabled = true;
+                    btn.textContent = "加载中...";
+                    const latestDetail = await fetchOrderDetailFromMall(orderOpsCode);
+                    const payload = latestDetail && latestDetail.ok ? latestDetail.data : (latestDetail ? latestDetail.raw : null);
+                    const unwrapped = unwrapOrderDetailPayload(payload);
+                    const orderData = unwrapped && typeof unwrapped === "object" ? unwrapped : order;
+                    const statusNameLatest = pickFirstString(orderData, ["statusName", "statusDesc", "statusText", "orderStatusName", "orderStatusDesc"]);
+                    const statusCodeLatest = pickFirstString(orderData, ["status", "state"]);
+                    const orderStatusLatest = pickFirstNumber(orderData, ["orderStatus"]) ?? pickFirstString(orderData, ["orderStatus"]);
+                    const statusLatest = normalizeOrderStatus(statusCodeLatest, statusNameLatest, orderStatusLatest);
+                    const derivedRecord = resolveOrderAfterSaleRecord(orderOpsCode, orderData, statusLatest);
+                    if (derivedRecord) {
+                        upsertOrderAfterSaleRecord(orderOpsCode, derivedRecord);
+                        if (String(derivedRecord.statusLabel || "").includes("退货申请")) {
+                            setOrderStatusOverride(orderOpsCode, { tab: "ALL", label: "退货申请", color: "#F59E0B" });
+                        } else if (String(derivedRecord.statusLabel || "").includes("退货") || String(derivedRecord.statusLabel || "").includes("退款")) {
+                            setOrderStatusOverride(orderOpsCode, { tab: "ALL", label: "已退货", color: "var(--text-secondary)" });
+                        }
+                    }
+                    expandedAfterSaleDetailOrderCode = orderOpsCode;
+                    renderOrderDetail(order);
                     return;
                 }
             });

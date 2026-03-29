@@ -104,9 +104,9 @@
             <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem;">
                 <div style="display: flex; gap: 1rem; font-size: 0.9rem;">
                     <span class="orderTab" data-status="ALL" style="color: var(--primary-color); font-weight: 600; cursor: pointer;">全部订单</span>
-                    <span class="orderTab" data-status="WAIT_PAY" style="color: var(--text-secondary); cursor: pointer;">待付款</span>
-                    <span class="orderTab" data-status="WAIT_DELIVERY" style="color: var(--text-secondary); cursor: pointer;">待发货</span>
-                    <span class="orderTab" data-status="WAIT_RECEIVE" style="color: var(--text-secondary); cursor: pointer;">待收货</span>
+                    <span class="orderTab" data-status="WAIT_PAY" style="color: var(--text-secondary); cursor: pointer;">已下单</span>
+                    <span class="orderTab" data-status="WAIT_DELIVERY" style="color: var(--text-secondary); cursor: pointer;">已支付</span>
+                    <span class="orderTab" data-status="WAIT_RECEIVE" style="color: var(--text-secondary); cursor: pointer;">已发货</span>
                     <span class="orderTab" data-status="FINISHED" style="color: var(--text-secondary); cursor: pointer;">已完成</span>
                 </div>
                 <div style="font-size: 0.85rem; color: var(--text-secondary);">
@@ -477,6 +477,8 @@
     }
 
     function normalizeOrderStatus(rawStatus, statusName, orderStatus) {
+        const s0 = String(rawStatus == null ? "" : rawStatus).trim();
+        const s1 = String(statusName == null ? "" : statusName).trim();
         const enumRaw = orderStatus != null ? String(orderStatus).trim() : "";
         const enumVal = enumRaw && /^\d+$/.test(enumRaw) ? Number(enumRaw) : null;
         if (enumVal != null) {
@@ -501,26 +503,50 @@
             if (enumVal === 7) {
                 return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" };
             }
+            if (enumVal === 8) {
+                return { tab: "ALL", label: "退货申请", color: "#F59E0B" };
+            }
+            const unknownLabel = s1 || s0 || ("状态" + enumRaw);
+            return { tab: "ALL", label: unknownLabel, color: "var(--text-secondary)" };
         }
-        const s0 = String(rawStatus == null ? "" : rawStatus).trim();
-        const s1 = String(statusName == null ? "" : statusName).trim();
         const s = (s1 || s0).toLowerCase();
         if (!s) {
-            return { tab: "ALL", label: "订单处理中", color: "var(--text-secondary)" };
+            return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
+        }
+        if (s.includes("已支付") || s.includes("paid") || s.includes("pay_success")) {
+            return { tab: "WAIT_DELIVERY", label: s1 || "已支付", color: "#3B82F6" };
+        }
+        if (s.includes("取消") || s.includes("已取消") || s.includes("closed") || s.includes("close") || s.includes("cancel")) {
+            return { tab: "ALL", label: "已取消", color: "#EF4444" };
+        }
+        if (s.includes("退货申请") || s.includes("申请退货") || s.includes("return_apply") || s.includes("refund_apply") || s === "8") {
+            return { tab: "ALL", label: "退货申请", color: "#F59E0B" };
+        }
+        if (s.includes("已退货") || s.includes("退货成功") || s.includes("returned") || s.includes("return_success") || s.includes("已退款") || s.includes("退款成功") || s.includes("refunded") || s.includes("refund_success") || s.includes("return") || s.includes("refund") || s === "6") {
+            return { tab: "ALL", label: "已退货", color: "var(--text-secondary)" };
+        }
+        if (s.includes("已评价") || s.includes("reviewed") || s.includes("rated")) {
+            return { tab: "FINISHED", label: "已评价", color: "var(--text-secondary)" };
+        }
+        if ((s.includes("订单") && s.includes("处理中")) || s.includes("processing")) {
+            return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
         }
         if (s.includes("待付款") || s.includes("未支付") || s.includes("wait_pay") || s === "0") {
-            return { tab: "WAIT_PAY", label: s1 || "待付款", color: "#F97316" };
+            return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
         }
         if (s.includes("待发货") || s.includes("wait_delivery") || s.includes("待配货") || s === "1") {
-            return { tab: "WAIT_DELIVERY", label: s1 || "待发货", color: "var(--primary-color)" };
+            return { tab: "WAIT_DELIVERY", label: "已支付", color: "#3B82F6" };
         }
         if (s.includes("待收货") || s.includes("wait_receive") || s.includes("已发货") || s.includes("shipped") || s === "2") {
-            return { tab: "WAIT_RECEIVE", label: s1 || "待收货", color: "#10B981" };
+            return { tab: "WAIT_RECEIVE", label: "已发货", color: "#10B981" };
         }
         if (s.includes("已完成") || s.includes("交易成功") || s.includes("finished") || s.includes("complete") || s === "3") {
             return { tab: "FINISHED", label: s1 || "已完成", color: "var(--text-secondary)" };
         }
-        return { tab: "ALL", label: s1 || s0 || "订单处理中", color: "var(--text-secondary)" };
+        if (/^\d+$/.test(s)) {
+            return { tab: "ALL", label: "状态" + s, color: "var(--text-secondary)" };
+        }
+        return { tab: "WAIT_PAY", label: "已下单", color: "var(--primary-color)" };
     }
 
     function extractOrderItems(order) {

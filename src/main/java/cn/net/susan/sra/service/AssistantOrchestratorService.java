@@ -107,10 +107,7 @@ public class AssistantOrchestratorService {
 
         if (isOrderIntent(message)) {
             if (isOrderConfirmIntent(message)) {
-                ChatRequest chatRequest = new ChatRequest();
-                chatRequest.setMessage(message);
-                chatRequest.setUserId(String.valueOf(effectiveUserId));
-                String answer = shoppingAssistantService.chat(chatRequest);
+                String answer = shoppingAssistantService.handleOrderAction(effectiveUserId, message);
                 resp.setAnswer(answer);
                 resp.setCart(cartService.queryCart(effectiveUserId));
                 if (chatHistoryService != null) {

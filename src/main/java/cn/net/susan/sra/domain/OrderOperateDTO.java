@@ -26,6 +26,9 @@ public class OrderOperateDTO implements Serializable {
     @Schema(description = "退货/售后原因")
     private String reason;
 
+    @Schema(description = "售后类型（ONLY_REFUND=仅退款，RETURN_REFUND=退货退款）")
+    private String afterSaleType;
+
     @Schema(description = "支付渠道（alipay/wechat）")
     private String payChannel;
 

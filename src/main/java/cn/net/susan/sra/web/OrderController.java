@@ -13,11 +13,12 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+
+/**
+ * 订单相关接口
+ */
 @RestController
 @RequestMapping("/api/order")
-/**
- * Web 控制器：OrderController
- */
 public class OrderController {
 
     private final OrderService orderService;
@@ -90,7 +91,8 @@ public class OrderController {
         String tradeCode = req != null ? req.getTradeCode() : null;
         AssertUtil.hasText(tradeCode, HttpStatus.OK, "INVALID_TRADE_CODE", "订单编码不能为空");
         String reason = req != null ? req.getReason() : null;
-        return orderService.applyAfterSale(UserContextHolder.getUserId(), tradeCode, reason);
+        String afterSaleType = req != null ? req.getAfterSaleType() : null;
+        return orderService.applyAfterSale(UserContextHolder.getUserId(), tradeCode, reason, afterSaleType);
     }
 
     /**
