@@ -112,9 +112,9 @@ public class OrderTools {
      * @param reason    参数
      * @return 返回值
      */
-    @Tool(description = "申请退货/售后。参数：userId、orderCode、reason。返回 ApiResponse：success、code、message、data(申请结果)。")
-    public ApiResponse<Object> applyAfterSaleDetailed(Long userId, String orderCode, String reason) {
-        return orderService.applyAfterSale(userId, orderCode, reason);
+    @Tool(description = "申请售后。参数：userId、orderCode、afterSaleType(ONLY_REFUND仅退款/RETURN_REFUND退货退款)、reason。返回 ApiResponse：success、code、message、data(申请结果)。")
+    public ApiResponse<Object> applyAfterSaleDetailed(Long userId, String orderCode, String afterSaleType, String reason) {
+        return orderService.applyAfterSale(userId, orderCode, reason, afterSaleType);
     }
 
     /**

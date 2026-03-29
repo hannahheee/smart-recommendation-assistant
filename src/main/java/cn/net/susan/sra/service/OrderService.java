@@ -5,6 +5,7 @@ import cn.net.susan.sra.client.dto.OrderEvaluateDTO;
 import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
 import cn.net.susan.sra.client.dto.MallOrderConfirmDTO;
 import cn.net.susan.sra.client.dto.MallOrderSubmitDTO;
+import cn.net.susan.sra.client.dto.OrderReturnApplyDTO;
 import cn.net.susan.sra.client.dto.MallTradeCodeDTO;
 import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.BusinessException;
@@ -13,7 +14,7 @@ import cn.net.susan.sra.util.AssertUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.ArrayList;
-import java.util.LinkedHashMap;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import lombok.extern.slf4j.Slf4j;
@@ -26,6 +27,8 @@ import org.springframework.stereotype.Service;
 @Service
 @Slf4j
 public class OrderService {
+    private static final String AFTER_SALE_ONLY_REFUND = "ONLY_REFUND";
+    private static final String AFTER_SALE_RETURN_REFUND = "RETURN_REFUND";
 
     private final ObjectMapper objectMapper;
     private final MallOrderClient mallOrderClient;
@@ -165,23 +168,6 @@ public class OrderService {
         AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
         MallTradeCodeDTO payload = new MallTradeCodeDTO();
         payload.setTradeCode(code);
-        ApiResponse<Object> primary = ClientResponseResolver.call(
-                log,
-                "order.api.receive",
-                userId,
-                () -> mallOrderClient.receive(payload),
-                raw -> toApiResponse(raw, "ORDER_RECEIVE_FAILED", "确认收货失败", true),
-                resp -> {
-                    String message = resp != null ? resp.getMessage() : null;
-                    String m = message != null ? message.trim() : "";
-                    return m.isEmpty() ? null : ApiResponse.fail("ORDER_RECEIVE_FAILED", m);
-                },
-                "ORDER_RECEIVE_FAILED",
-                "确认收货失败（订单服务不可用或接口不匹配）"
-        );
-        if (primary != null && primary.isSuccess()) {
-            return primary;
-        }
         return ClientResponseResolver.call(
                 log,
                 "order.api.receive",
@@ -207,28 +193,30 @@ public class OrderService {
  * @return 返回值
  */
     public ApiResponse<Object> applyAfterSale(Long userId, String orderCode, String reason) {
+        return applyAfterSale(userId, orderCode, reason, null);
+    }
+
+    public ApiResponse<Object> applyAfterSale(Long userId, String orderCode, String reason, String afterSaleType) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
         AssertUtil.hasText(code, HttpStatus.OK, "INVALID_ORDER_CODE", "订单号不能为空");
         String r = reason == null ? "" : reason.trim();
-        String normalizedReason = r.isEmpty() ? "用户发起退货/售后申请" : r;
-        Map<String, Object> payload = new LinkedHashMap<>();
-        payload.put("tradeCode", code);
-        payload.put("orderCode", code);
-        payload.put("code", code);
-        payload.put("reason", normalizedReason);
+        String normalizedType = normalizeAfterSaleType(afterSaleType);
+        String normalizedReason = r.isEmpty()
+                ? (AFTER_SALE_ONLY_REFUND.equals(normalizedType) ? "用户发起仅退款申请" : "用户发起退货退款申请")
+                : r;
+        OrderReturnApplyDTO returnApplyPayload = new OrderReturnApplyDTO();
+        returnApplyPayload.setTradeCode(code);
+        returnApplyPayload.setTradeItemId(null);
+        returnApplyPayload.setRefundType(AFTER_SALE_RETURN_REFUND.equals(normalizedType) ? 2 : 1);
+        returnApplyPayload.setImages(List.of());
+        returnApplyPayload.setContent(normalizedReason);
 
-        ApiResponse<Object> resp1 = applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnRefundByTrade(payload));
-        if (resp1 != null && resp1.isSuccess()) {
-            return resp1;
+        ApiResponse<Object> response = applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnByTrade(returnApplyPayload));
+        if (response != null) {
+            return response;
         }
-
-        ApiResponse<Object> resp2 = applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnRefund(payload));
-        if (resp2 != null && resp2.isSuccess()) {
-            return resp2;
-        }
-
-        return applyAfterSaleCall(userId, () -> mallOrderClient.applyReturnRefundByAfterSale(payload));
+        return ApiResponse.fail("AFTER_SALE_APPLY_FAILED", "申请售后失败");
     }
 
 /**
@@ -310,25 +298,11 @@ public class OrderService {
     }
 
     private Object queryOrderReviewRaw(String code) {
-        Exception last = null;
-        List<java.util.function.Supplier<Object>> variants = List.of(
-                () -> mallOrderClient.getProductCommentByTradeCode(code),
-                () -> mallOrderClient.getProductCommentByTradeCodeWithTradeCode(code),
-                () -> mallOrderClient.getProductCommentByTradeCodeWithCode(code),
-                () -> mallOrderClient.getProductCommentByTradeCodePost(Map.of("tradeCode", code)),
-                () -> mallOrderClient.getProductCommentByTradeCodePost(Map.of("code", code))
-        );
-        for (java.util.function.Supplier<Object> variant : variants) {
-            try {
-                return variant.get();
-            } catch (Exception e) {
-                last = e;
-            }
+        try {
+            return mallOrderClient.getProductCommentByTradeCode(code);
+        } catch (Exception e) {
+            throw new RuntimeException(e);
         }
-        if (last != null) {
-            throw new RuntimeException(last);
-        }
-        return null;
     }
 
     private ApiResponse<Object> applyAfterSaleCall(Long userId, java.util.function.Supplier<Object> remoteCall) {
@@ -346,6 +320,26 @@ public class OrderService {
                 "AFTER_SALE_APPLY_FAILED",
                 "退货退款申请失败（订单服务不可用或接口不匹配）"
         );
+    }
+
+    private String normalizeAfterSaleType(String rawType) {
+        if (rawType == null || rawType.isBlank()) {
+            return AFTER_SALE_RETURN_REFUND;
+        }
+        String t = rawType.trim().toUpperCase();
+        if (AFTER_SALE_ONLY_REFUND.equals(t) || "REFUND_ONLY".equals(t) || "ONLY".equals(t)) {
+            return AFTER_SALE_ONLY_REFUND;
+        }
+        if (AFTER_SALE_RETURN_REFUND.equals(t)
+                || "RETURN_AND_REFUND".equals(t)
+                || "RETURN".equals(t)
+                || "RETURN_GOODS_REFUND".equals(t)) {
+            return AFTER_SALE_RETURN_REFUND;
+        }
+        if (Arrays.asList("仅退款", "只退款", "退款不退货").contains(rawType.trim())) {
+            return AFTER_SALE_ONLY_REFUND;
+        }
+        return AFTER_SALE_RETURN_REFUND;
     }
 
     private ApiResponse<Object> submitOrderReviewCall(Long userId, java.util.function.Supplier<Object> remoteCall) {

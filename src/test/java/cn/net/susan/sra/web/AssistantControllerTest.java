@@ -160,12 +160,13 @@ class AssistantControllerTest {
     }
 
     @Test
-    void should_route_to_llm_chat_when_user_confirms_order() throws Exception {
+    void should_route_to_order_action_when_user_confirms_order() throws Exception {
         ChatSession session = new ChatSession();
         session.setSessionId("sid-123");
         Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
         Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
-        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("已为你下单成功，订单号：ORDER-001");
+        Mockito.when(shoppingAssistantService.handleOrderAction(Mockito.eq(12L), Mockito.anyString()))
+                .thenReturn("已为你下单成功，订单号：ORDER-001");
         Mockito.when(cartService.queryCart(12L)).thenReturn(new ShoppingCartBuyDTO());
 
         SendMessageRequest request = new SendMessageRequest();
@@ -182,8 +183,8 @@ class AssistantControllerTest {
                 .andExpect(jsonPath("$.data.answer").value(containsString("下单成功")))
                 .andExpect(jsonPath("$.data.cart").exists());
 
-        Mockito.verify(shoppingAssistantService, never()).handleOrderAction(Mockito.anyLong(), Mockito.anyString());
-        Mockito.verify(shoppingAssistantService).chat(Mockito.any());
+        Mockito.verify(shoppingAssistantService).handleOrderAction(12L, "我确认订单，请下单购物车已选商品");
+        Mockito.verify(shoppingAssistantService, never()).chat(Mockito.any());
     }
 
     @Test

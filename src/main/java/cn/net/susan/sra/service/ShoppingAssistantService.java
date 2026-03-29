@@ -316,8 +316,9 @@ public class ShoppingAssistantService {
             if (code == null || code.isBlank()) {
                 return "请提供要退货/售后的订单号，例如：申请退货 202401011234 原因：不想要了";
             }
+            String afterSaleType = extractAfterSaleType(msg);
             String reason = extractAfterSaleReason(msg, code);
-            ApiResponse<Object> resp = orderTools.applyAfterSaleDetailed(userId, code, reason);
+            ApiResponse<Object> resp = orderTools.applyAfterSaleDetailed(userId, code, afterSaleType, reason);
             if (resp == null || !resp.isSuccess()) {
                 String errMsg = resp != null ? resp.getMessage() : "申请退货/售后失败";
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
@@ -327,7 +328,8 @@ public class ShoppingAssistantService {
                 return displayMessage;
             }
             log.info("assistant.order.intent after_sale_success, userId={}", userId);
-            return "已为你提交退货/售后申请，订单号：" + code + (reason != null && !reason.isBlank() ? "，原因：" + reason.trim() : "") + "。你可以在“我的订单”页面查看售后进度。";
+            String typeLabel = "ONLY_REFUND".equals(afterSaleType) ? "仅退款" : "退货退款";
+            return "已为你提交" + typeLabel + "申请，订单号：" + code + (reason != null && !reason.isBlank() ? "，原因：" + reason.trim() : "") + "。你可以在“我的订单”页面查看售后进度。";
         }
 
         if (isQueryOrderIntent(msg)) {
@@ -522,6 +524,23 @@ public class ShoppingAssistantService {
         }
         String s = message.replaceAll("\\s+", "");
         return s.contains("退货") || s.contains("退款") || s.contains("售后") || s.contains("申请售后") || s.contains("申请退货") || s.contains("申请退款");
+    }
+
+    private String extractAfterSaleType(String message) {
+        if (message == null || message.isBlank()) {
+            return "RETURN_REFUND";
+        }
+        String s = message.replaceAll("\\s+", "");
+        if (s.contains("仅退款") || s.contains("只退款") || s.contains("退款不退货") || s.contains("不用退货")) {
+            return "ONLY_REFUND";
+        }
+        if (s.contains("退货退款") || s.contains("退款退货") || s.contains("退货并退款")) {
+            return "RETURN_REFUND";
+        }
+        if (s.contains("退货")) {
+            return "RETURN_REFUND";
+        }
+        return "ONLY_REFUND";
     }
 
     private String extractOrderCodeForCancel(String message) {
