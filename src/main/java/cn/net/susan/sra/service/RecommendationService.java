@@ -1,9 +1,5 @@
 package cn.net.susan.sra.service;
 
-import cn.net.susan.sra.client.api.MallUserClient;
-import cn.net.susan.sra.client.dto.UserBrowsingHistoryDTO;
-import cn.net.susan.sra.client.dto.UserCollectionDTO;
-import cn.net.susan.sra.client.dto.ResponsePageEntity;
 import cn.net.susan.sra.config.RecommendationProperties;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
@@ -35,7 +31,6 @@ public class RecommendationService {
 
     private final ChatClient.Builder chatClientBuilder;
     private final VectorStore vectorStore;
-    private final MallUserClient mallUserClient;
     private final org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate;
     private final RecommendationProperties recommendationProperties;
 
@@ -131,36 +126,9 @@ public class RecommendationService {
      * @return 结构化的商品推荐列表
      */
     public RecommendationResponse recommendPersonalized(Long userId) {
-        // 1. 获取用户画像数据（浏览记录 + 收藏记录）
-        List<String> interests = new ArrayList<>();
-        
-        try {
-            ResponsePageEntity<UserBrowsingHistoryDTO> history = mallUserClient.getBrowsingHistory(userId, 1, 5);
-            if (history != null && history.getList() != null) {
-                interests.addAll(history.getList().stream()
-                        .map(UserBrowsingHistoryDTO::getProductName)
-                        .toList());
-            }
-            
-            ResponsePageEntity<UserCollectionDTO> collections = mallUserClient.getCollections(userId, 1, 5);
-            if (collections != null && collections.getList() != null) {
-                interests.addAll(collections.getList().stream()
-                        .map(UserCollectionDTO::getProductName)
-                        .toList());
-            }
-        } catch (Exception e) {
-            log.warn("获取用户画像失败，将使用默认推荐策略: {}", e.getMessage());
-            // 降级处理：如果没有用户数据，推荐热门商品（这里简化为推荐默认商品）
-            // 或者抛出异常，视业务需求而定。这里我们继续，interests 为空
-        }
-
-        String userInterestQuery = String.join(", ", interests);
-        String query = "基于用户历史兴趣推荐商品";
-        String scene = "个性化推荐 (用户感兴趣的商品: " + userInterestQuery + ")";
-
-        // 2. 从向量数据库检索相关文档 (Top 5)
-        // 如果没有兴趣数据，就随机推荐或者基于默认查询推荐
-        String searchContext = interests.isEmpty() ? "热门商品" : userInterestQuery;
+        String query = "基于用户行为推荐商品";
+        String scene = "个性化推荐";
+        String searchContext = "热门商品";
         
         List<Document> similarDocuments = vectorStore.similaritySearch(
                 SearchRequest.builder()

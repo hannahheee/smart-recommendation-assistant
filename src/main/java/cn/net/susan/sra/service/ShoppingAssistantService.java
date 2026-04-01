@@ -7,6 +7,9 @@ import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.domain.ChatRequest;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.tool.CartTools;
+import cn.net.susan.sra.tool.McpCartTools;
+import cn.net.susan.sra.tool.McpOrderTools;
+import cn.net.susan.sra.tool.McpProductTools;
 import cn.net.susan.sra.tool.OrderTools;
 import cn.net.susan.sra.tool.ProductTools;
 import java.util.ArrayList;
@@ -19,6 +22,8 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -35,6 +40,18 @@ public class ShoppingAssistantService {
     private final ProductTools productTools;
     private final CartTools cartTools;
     private final OrderTools orderTools;
+    @Autowired(required = false)
+    private McpCartTools mcpCartTools;
+    @Autowired(required = false)
+    private McpProductTools mcpProductTools;
+    @Autowired(required = false)
+    private McpOrderTools mcpOrderTools;
+    @Value("${sra.mcp.cart.enabled:false}")
+    private boolean mcpCartEnabled;
+    @Value("${sra.mcp.product.enabled:false}")
+    private boolean mcpProductEnabled;
+    @Value("${sra.mcp.order.enabled:false}")
+    private boolean mcpOrderEnabled;
 
     private static final Pattern FIRST_NUMBER_PATTERN = Pattern.compile("(\\d+)");
     private static final Pattern ORDINAL_PATTERN = Pattern.compile("第\\s*([0-9]+|一|二|三|四|五|六|七|八|九|十)\\s*个?");
@@ -64,7 +81,7 @@ public class ShoppingAssistantService {
         
         // 构建具备工具调用能力的ChatClient
         ChatClient chatClient = chatClientBuilder
-                .defaultTools(productTools, cartTools, orderTools)
+                .defaultTools(currentProductToolForChatClient(), currentCartToolForChatClient(), currentOrderToolForChatClient())
                 .build();
 
         String finalPrompt = buildToolAwarePrompt(promptMessage);
@@ -121,7 +138,7 @@ public class ShoppingAssistantService {
         log.info("assistant.cart.intent start, userId={}, messageLen={}, recommendedItems={}",
                 userId, msg.length(), lastRecommendedProducts != null ? lastRecommendedProducts.size() : 0);
         if (isQueryCartIntent(msg)) {
-            ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+            ShoppingCartBuyDTO cart = queryShoppingCart(userId);
             String content = "当前购物车：\n" + formatCart(cart);
             log.info("assistant.cart.intent query done, userId={}", userId);
             return content;
@@ -130,11 +147,11 @@ public class ShoppingAssistantService {
         if (isUpdateQuantityIntent(msg)) {
             Integer targetQuantity = resolveTargetQuantityForUpdate(msg);
             if (targetQuantity == null || targetQuantity < 1) {
-                ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+                ShoppingCartBuyDTO cart = queryShoppingCart(userId);
                 log.warn("assistant.cart.intent update resolve_quantity_failed, userId={}, messagePreview={}", userId, preview(msg));
                 return "未能识别你要修改的数量。\n请回复“商品ID=xxx 数量改为2”，或“购物车第N个 数量改为2”。\n当前购物车：\n" + formatCart(cart);
             }
-            ShoppingCartBuyDTO cartBefore = cartTools.queryShoppingCart(userId);
+            ShoppingCartBuyDTO cartBefore = queryShoppingCart(userId);
             List<ShoppingCartProductDTO> items = flattenCartItems(cartBefore);
             ShoppingCartProductDTO target = resolveCartItem(msg, items);
             if (target == null || target.getId() == null) {
@@ -145,7 +162,7 @@ public class ShoppingAssistantService {
                     return buildCartItemResolveFailedAnswer("修改数量", cartBefore);
                 }
             }
-            ApiResponse<Boolean> updateResp = cartTools.updateCartItemQuantityDetailed(userId, String.valueOf(target.getId()), targetQuantity);
+            ApiResponse<Boolean> updateResp = updateCartItemQuantityDetailed(userId, String.valueOf(target.getId()), targetQuantity);
             if (updateResp == null || !updateResp.isSuccess()) {
                 String code = updateResp != null ? updateResp.getCode() : "CART_UPDATE_FAILED";
                 String errMsg = updateResp != null ? updateResp.getMessage() : "修改购物车数量失败";
@@ -158,13 +175,13 @@ public class ShoppingAssistantService {
                 String firstLine = displayMessage.startsWith("修改购物车") ? displayMessage : ("修改购物车数量失败：" + displayMessage);
                 return firstLine + "\n你可以回复“商品ID=xxx 数量改为2”，或“购物车第N个 数量改为2”。";
             }
-            ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
+            ShoppingCartBuyDTO cartAfter = queryShoppingCart(userId);
             if (target.getProductId() != null && targetQuantity > 0 && !cartContainsProductId(cartAfter, target.getProductId())) {
-                ShoppingCartBuyDTO cartAfterConfirm = cartTools.queryShoppingCart(userId);
+                ShoppingCartBuyDTO cartAfterConfirm = queryShoppingCart(userId);
                 if (!cartContainsProductId(cartAfterConfirm, target.getProductId())) {
-                    ApiResponse<Long> repairResp = cartTools.addShoppingCartDetailed(userId, String.valueOf(target.getProductId()), targetQuantity);
+                    ApiResponse<Long> repairResp = addShoppingCartDetailed(userId, String.valueOf(target.getProductId()), targetQuantity);
                     if (repairResp != null && repairResp.isSuccess()) {
-                        cartAfter = cartTools.queryShoppingCart(userId);
+                        cartAfter = queryShoppingCart(userId);
                     } else {
                         cartAfter = cartAfterConfirm;
                     }
@@ -184,7 +201,7 @@ public class ShoppingAssistantService {
         }
 
         if (isDeleteCartIntent(msg)) {
-            ShoppingCartBuyDTO cartBefore = cartTools.queryShoppingCart(userId);
+            ShoppingCartBuyDTO cartBefore = queryShoppingCart(userId);
             List<ShoppingCartProductDTO> items = flattenCartItems(cartBefore);
             ShoppingCartProductDTO target = resolveCartItem(msg, items);
             if (target == null || target.getId() == null) {
@@ -197,7 +214,7 @@ public class ShoppingAssistantService {
                         if (item == null || item.getId() == null) {
                             continue;
                         }
-                        ApiResponse<Boolean> delResp = cartTools.deleteCartItemDetailed(userId, String.valueOf(item.getId()));
+                        ApiResponse<Boolean> delResp = deleteCartItemDetailed(userId, String.valueOf(item.getId()));
                         if (delResp == null || !delResp.isSuccess()) {
                             String errMsg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
                             String displayMessage = errMsg != null ? errMsg.trim() : "";
@@ -207,14 +224,14 @@ public class ShoppingAssistantService {
                             return "清空购物车失败：" + displayMessage;
                         }
                     }
-                    ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
+                    ShoppingCartBuyDTO cartAfter = queryShoppingCart(userId);
                     log.info("assistant.cart.intent clear_success, userId={}, deletedCount={}", userId, items.size());
                     return "已为你清空购物车。\n当前购物车：\n" + formatCart(cartAfter);
                 }
                 log.warn("assistant.cart.intent delete resolve_failed, userId={}, messagePreview={}", userId, preview(msg));
                 return buildCartItemResolveFailedAnswer("删除", cartBefore);
             }
-            ApiResponse<Boolean> delResp = cartTools.deleteCartItemDetailed(userId, String.valueOf(target.getId()));
+            ApiResponse<Boolean> delResp = deleteCartItemDetailed(userId, String.valueOf(target.getId()));
             if (delResp == null || !delResp.isSuccess()) {
                 String code = delResp != null ? delResp.getCode() : "CART_DELETE_FAILED";
                 String errMsg = delResp != null ? delResp.getMessage() : "删除购物车商品失败";
@@ -227,7 +244,7 @@ public class ShoppingAssistantService {
                 String firstLine = displayMessage.startsWith("删除购物车") ? displayMessage : ("删除购物车商品失败：" + displayMessage);
                 return firstLine + "\n你可以回复“删除 商品ID=xxx”，或“购物车第N个 删除”。";
             }
-            ShoppingCartBuyDTO cartAfter = cartTools.queryShoppingCart(userId);
+            ShoppingCartBuyDTO cartAfter = queryShoppingCart(userId);
             String title = target.getProductName() != null && !target.getProductName().isBlank()
                     ? target.getProductName()
                     : (target.getProductId() != null ? ("商品ID=" + target.getProductId()) : "商品");
@@ -242,7 +259,7 @@ public class ShoppingAssistantService {
             log.warn("assistant.cart.intent resolve_product_failed, userId={}, messagePreview={}", userId, preview(msg));
             return buildResolveFailedAnswer(lastRecommendedProducts);
         }
-        ApiResponse<Long> addResp = cartTools.addShoppingCartDetailed(userId, String.valueOf(resolved.productId), quantity);
+        ApiResponse<Long> addResp = addShoppingCartDetailed(userId, String.valueOf(resolved.productId), quantity);
         if (addResp == null || !addResp.isSuccess()) {
             String code = addResp != null ? addResp.getCode() : "CART_ADD_FAILED";
             String errMsg = addResp != null ? addResp.getMessage() : "加入购物车失败";
@@ -256,7 +273,7 @@ public class ShoppingAssistantService {
             return firstLine + "\n你可以直接回复“商品ID=" + resolved.productId + "”，或点击商品卡片的“加入购物车”。";
         }
 
-        ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+        ShoppingCartBuyDTO cart = queryShoppingCart(userId);
         String title = resolved.title != null && !resolved.title.isBlank() ? resolved.title : ("商品ID=" + resolved.productId);
         String content = "已为你加入购物车：" + title + " ×" + quantity + "\n当前购物车：\n" + formatCart(cart);
         log.info("assistant.cart.intent add_success, userId={}, productId={}, quantity={}",
@@ -280,7 +297,7 @@ public class ShoppingAssistantService {
             if (code == null || code.isBlank()) {
                 return "请提供要取消的订单号，例如：取消订单 202401011234";
             }
-            ApiResponse<Object> resp = orderTools.cancelOrderDetailed(userId, code);
+            ApiResponse<Object> resp = cancelOrderDetailed(userId, code);
             if (resp == null || !resp.isSuccess()) {
                 String errMsg = resp != null ? resp.getMessage() : "取消订单失败";
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
@@ -298,7 +315,7 @@ public class ShoppingAssistantService {
             if (code == null || code.isBlank()) {
                 return "请提供要确认收货的订单号，例如：确认收货 202401011234";
             }
-            ApiResponse<Object> resp = orderTools.receiveOrderDetailed(userId, code);
+            ApiResponse<Object> resp = receiveOrderDetailed(userId, code);
             if (resp == null || !resp.isSuccess()) {
                 String errMsg = resp != null ? resp.getMessage() : "确认收货失败";
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
@@ -318,7 +335,7 @@ public class ShoppingAssistantService {
             }
             String afterSaleType = extractAfterSaleType(msg);
             String reason = extractAfterSaleReason(msg, code);
-            ApiResponse<Object> resp = orderTools.applyAfterSaleDetailed(userId, code, afterSaleType, reason);
+            ApiResponse<Object> resp = applyAfterSaleDetailed(userId, code, afterSaleType, reason);
             if (resp == null || !resp.isSuccess()) {
                 String errMsg = resp != null ? resp.getMessage() : "申请退货/售后失败";
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
@@ -333,7 +350,7 @@ public class ShoppingAssistantService {
         }
 
         if (isQueryOrderIntent(msg)) {
-            ApiResponse<Object> resp = orderTools.queryMyOrdersDetailed(userId, 1, 20);
+            ApiResponse<Object> resp = queryMyOrdersDetailed(userId, 1, 20);
             if (resp == null || !resp.isSuccess()) {
                 String errMsg = resp != null ? resp.getMessage() : "查询订单失败";
                 String displayMessage = errMsg != null ? errMsg.trim() : "";
@@ -346,7 +363,7 @@ public class ShoppingAssistantService {
             return "已为你查询订单。你也可以打开“我的订单”页面查看详情。\n订单数据：\n" + String.valueOf(resp.getData());
         }
 
-        ApiResponse<String> resp = orderTools.submitOrderFromSelectedCartItemsDetailed(userId);
+        ApiResponse<String> resp = submitOrderFromSelectedCartItemsDetailed(userId);
         if (resp == null || !resp.isSuccess()) {
             String code = resp != null ? resp.getCode() : "ORDER_SUBMIT_FAILED";
             String errMsg = resp != null ? resp.getMessage() : "下单失败";
@@ -359,7 +376,7 @@ public class ShoppingAssistantService {
                 return displayMessage;
             }
 
-            ShoppingCartBuyDTO cart = cartTools.queryShoppingCart(userId);
+            ShoppingCartBuyDTO cart = queryShoppingCart(userId);
             List<ShoppingCartProductDTO> items = flattenCartItems(cart);
             if (items.isEmpty()) {
                 return "购物车暂无商品，无法下单。";
@@ -377,7 +394,7 @@ public class ShoppingAssistantService {
                 return sb.toString();
             }
 
-            ApiResponse<String> submitResp = orderTools.submitOrderDetailed(userId, cartItemIds);
+            ApiResponse<String> submitResp = submitOrderDetailed(userId, cartItemIds);
             if (submitResp == null || !submitResp.isSuccess()) {
                 String submitErr = submitResp != null ? submitResp.getMessage() : "下单失败";
                 String submitDisplay = submitErr != null ? submitErr.trim() : "";
@@ -886,6 +903,109 @@ public class ShoppingAssistantService {
             return "（空）";
         }
         return sb.toString().trim();
+    }
+
+    private Object currentProductToolForChatClient() {
+        if (shouldUseMcpProductTool()) {
+            return mcpProductTools;
+        }
+        return productTools;
+    }
+
+    private boolean shouldUseMcpProductTool() {
+        return mcpProductEnabled && mcpProductTools != null;
+    }
+
+    private Object currentCartToolForChatClient() {
+        if (shouldUseMcpCartTool()) {
+            return mcpCartTools;
+        }
+        return cartTools;
+    }
+
+    private boolean shouldUseMcpCartTool() {
+        return mcpCartEnabled && mcpCartTools != null;
+    }
+
+    private ShoppingCartBuyDTO queryShoppingCart(Long userId) {
+        if (shouldUseMcpCartTool()) {
+            return mcpCartTools.queryShoppingCart(userId);
+        }
+        return cartTools.queryShoppingCart(userId);
+    }
+
+    private ApiResponse<Long> addShoppingCartDetailed(Long userId, String productId, Integer quantity) {
+        if (shouldUseMcpCartTool()) {
+            return mcpCartTools.addShoppingCartDetailed(userId, productId, quantity);
+        }
+        return cartTools.addShoppingCartDetailed(userId, productId, quantity);
+    }
+
+    private ApiResponse<Boolean> updateCartItemQuantityDetailed(Long userId, String cartItemId, Integer quantity) {
+        if (shouldUseMcpCartTool()) {
+            return mcpCartTools.updateCartItemQuantityDetailed(userId, cartItemId, quantity);
+        }
+        return cartTools.updateCartItemQuantityDetailed(userId, cartItemId, quantity);
+    }
+
+    private ApiResponse<Boolean> deleteCartItemDetailed(Long userId, String cartItemId) {
+        if (shouldUseMcpCartTool()) {
+            return mcpCartTools.deleteCartItemDetailed(userId, cartItemId);
+        }
+        return cartTools.deleteCartItemDetailed(userId, cartItemId);
+    }
+
+    private Object currentOrderToolForChatClient() {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools;
+        }
+        return orderTools;
+    }
+
+    private boolean shouldUseMcpOrderTool() {
+        return mcpOrderEnabled && mcpOrderTools != null;
+    }
+
+    private ApiResponse<Object> cancelOrderDetailed(Long userId, String orderCode) {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools.cancelOrderDetailed(userId, orderCode);
+        }
+        return orderTools.cancelOrderDetailed(userId, orderCode);
+    }
+
+    private ApiResponse<Object> receiveOrderDetailed(Long userId, String orderCode) {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools.receiveOrderDetailed(userId, orderCode);
+        }
+        return orderTools.receiveOrderDetailed(userId, orderCode);
+    }
+
+    private ApiResponse<Object> applyAfterSaleDetailed(Long userId, String orderCode, String afterSaleType, String reason) {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools.applyAfterSaleDetailed(userId, orderCode, afterSaleType, reason);
+        }
+        return orderTools.applyAfterSaleDetailed(userId, orderCode, afterSaleType, reason);
+    }
+
+    private ApiResponse<Object> queryMyOrdersDetailed(Long userId, Integer pageNo, Integer pageSize) {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools.queryMyOrdersDetailed(userId, pageNo, pageSize);
+        }
+        return orderTools.queryMyOrdersDetailed(userId, pageNo, pageSize);
+    }
+
+    private ApiResponse<String> submitOrderFromSelectedCartItemsDetailed(Long userId) {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools.submitOrderFromSelectedCartItemsDetailed(userId);
+        }
+        return orderTools.submitOrderFromSelectedCartItemsDetailed(userId);
+    }
+
+    private ApiResponse<String> submitOrderDetailed(Long userId, List<String> cartItemIds) {
+        if (shouldUseMcpOrderTool()) {
+            return mcpOrderTools.submitOrderDetailed(userId, cartItemIds);
+        }
+        return orderTools.submitOrderDetailed(userId, cartItemIds);
     }
 
     private String preview(String message) {

@@ -21,6 +21,16 @@ sra:
       cron: "0 0/3 * * * ?"
     refresh-personalized:
       cron: "0 0/3 * * * ?"
+  mcp:
+    cart:
+      enabled: ${SRA_MCP_CART_ENABLED:false}
+      fallback-local: ${SRA_MCP_CART_FALLBACK_LOCAL:true}
+    product:
+      enabled: ${SRA_MCP_PRODUCT_ENABLED:false}
+      fallback-local: ${SRA_MCP_PRODUCT_FALLBACK_LOCAL:true}
+    order:
+      enabled: ${SRA_MCP_ORDER_ENABLED:false}
+      fallback-local: ${SRA_MCP_ORDER_FALLBACK_LOCAL:true}
   recommendation:
     default:
       daily-picks:
