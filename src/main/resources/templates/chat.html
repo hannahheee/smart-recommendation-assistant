@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
         html, body { margin: 0; padding: 0; height: 100%; }
-        body { display: flex; min-height: 100vh; overflow: hidden; background-color: #F3F4F6; color: #111827; }
+        body { display: flex; min-height: 100vh; overflow-x: auto; overflow-y: hidden; background-color: #F3F4F6; color: #111827; }
         .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
         .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
         .content-area { flex: 1; }
@@ -1559,18 +1559,28 @@
             payload: { orderNo: result.orderNo ? String(result.orderNo) : "" }
         });
         clearChatPendingOrderConfirm();
-        if (result.orderNo) {
-            removeExistingAiMessageByKind("order-list");
-            const resolved = await resolveOrderDetailCodeByToken(currentUserId, String(result.orderNo));
-            if (resolved) {
-                renderOrderDetailInChatByCode(resolved, { createdAt: new Date().toISOString() }).catch(() => {});
-            } else {
-                renderOrdersInChatByUserId(currentUserId).catch(() => {});
-            }
-        } else {
-            renderOrdersInChatByUserId(currentUserId).catch(() => {});
+        removeExistingAiMessageByKind("order-list");
+        const createdAt = new Date().toISOString();
+        const displayed = await renderSubmittedOrderDetailAfterSubmit(currentUserId, result.orderNo ? String(result.orderNo) : "", Date.now(), createdAt);
+        if (!displayed) {
+            addMessage("下单成功，但暂时未查询到订单详情，请稍后输入“订单详情”查看。", "ai", { appendToServer: true });
         }
         return true;
+    }
+
+    async function renderSubmittedOrderDetailAfterSubmit(userId, orderNo, submittedAtMs, createdAt) {
+        const code = String(orderNo || "").trim();
+        if (!code) {
+            return false;
+        }
+        const ok = await renderOrderDetailInChatByCode(code, {
+            createdAt,
+            persist: true,
+            skipFallback: true,
+            retryCount: 6,
+            retryDelayMs: 350
+        });
+        return !!ok;
     }
 
     function isPotentialOrderSubmitIntent(text) {
@@ -1793,16 +1803,11 @@
             addMessage(successText, "ai", { appendToServer: true });
             clearChatPendingOrderConfirm();
             removeExistingAiMessageByKind("order-confirm");
-            if (submitResult.orderNo) {
-                removeExistingAiMessageByKind("order-list");
-                const resolved = await resolveOrderDetailCodeByToken(currentUserId, String(submitResult.orderNo));
-                if (resolved) {
-                    renderOrderDetailInChatByCode(resolved, { createdAt: new Date().toISOString() }).catch(() => {});
-                } else {
-                    renderOrdersInChatByUserId(currentUserId).catch(() => {});
-                }
-            } else {
-                renderOrdersInChatByUserId(currentUserId).catch(() => {});
+            removeExistingAiMessageByKind("order-list");
+            const createdAt = new Date().toISOString();
+            const displayed = await renderSubmittedOrderDetailAfterSubmit(currentUserId, submitResult.orderNo ? String(submitResult.orderNo) : "", Date.now(), createdAt);
+            if (!displayed) {
+                addMessage("下单成功，但暂时未查询到订单详情，请稍后输入“订单详情”查看。", "ai", { appendToServer: true });
             }
             return true;
         }
@@ -2104,6 +2109,73 @@
             }
         }
         return null;
+    }
+
+    function findLatestOrderByToken(orders, token) {
+        const list = Array.isArray(orders) ? orders.filter(Boolean) : [];
+        const t = String(token || "").trim();
+        if (!t) {
+            return null;
+        }
+        let best = null;
+        let bestMs = -1;
+        list.forEach(o => {
+            const candidates = [
+                extractOrderNoFromOrderObject(o),
+                extractOrderTradeCodeFromOrderObject(o),
+                pickFirstString(o, ["orderNo", "orderSn", "sn"]),
+                pickFirstString(o, ["code", "orderCode", "tradeCode"])
+            ].filter(Boolean).map(x => String(x).trim());
+            if (!candidates.includes(t)) {
+                return;
+            }
+            const ms = coerceOrderCreatedAtMs(o);
+            if (!best || ms > bestMs) {
+                best = o;
+                bestMs = ms;
+            }
+        });
+        return best;
+    }
+
+    function pickLikelySubmittedOrder(orders, submittedAtMs) {
+        const submitMs = Number.isFinite(Number(submittedAtMs)) ? Number(submittedAtMs) : 0;
+        if (submitMs <= 0) {
+            return pickLatestOrderFromOrders(orders);
+        }
+        const list = Array.isArray(orders) ? orders.filter(Boolean) : [];
+        const thresholdMs = submitMs - 3 * 60 * 1000;
+        const candidates = list.filter(o => coerceOrderCreatedAtMs(o) >= thresholdMs);
+        if (candidates.length) {
+            return pickLatestOrderFromOrders(candidates);
+        }
+        return pickLatestOrderFromOrders(list);
+    }
+
+    function isUsableSubmittedOrderDetail(payload, expectedToken, submittedAtMs) {
+        if (!isMeaningfulOrderDetailPayload(payload)) {
+            return false;
+        }
+        const p = unwrapOrderDetailPayload(payload);
+        const submitMs = Number.isFinite(Number(submittedAtMs)) ? Number(submittedAtMs) : 0;
+        if (submitMs <= 0) {
+            return true;
+        }
+        const token = String(expectedToken || "").trim();
+        const detailTokenCandidates = [
+            extractOrderNoFromOrderObject(p),
+            extractOrderTradeCodeFromOrderObject(p),
+            pickFirstString(p, ["orderNo", "orderSn", "sn"]),
+            pickFirstString(p, ["code", "orderCode", "tradeCode"])
+        ].filter(Boolean).map(x => String(x).trim());
+        if (token && detailTokenCandidates.includes(token)) {
+            return true;
+        }
+        const detailMs = coerceOrderCreatedAtMs(p);
+        if (detailMs > 0) {
+            return detailMs >= (submitMs - 10 * 60 * 1000);
+        }
+        return !token;
     }
 
     function parseOrderTimeToMs(raw) {
@@ -5091,10 +5163,11 @@
         const payBtnStyle = btnStyle + " border-color:#3B82F6; background:#3B82F6; color:#fff;";
         const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
         const hasAfterSale = opt.hasAfterSale === true;
+        const isCanceled = statusLabel.includes("取消");
         const isReturned = statusLabel.includes("已退货") || statusLabel.includes("已退款") || statusLabel.includes("退款") || statusLabel.includes("退货申请");
         const afterSaleAction = (hasAfterSale || isReturned)
             ? `<button type="button" data-action="viewAfterSale" style="${btnStyle}">查看售后</button>`
-            : `<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`;
+            : (isCanceled ? "" : `<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
 
         const buttons = [];
         if (statusTab === "WAIT_PAY" || (statusTab === "WAIT_DELIVERY" && !statusLabel.includes("已支付"))) {
@@ -5105,7 +5178,9 @@
         }
         if (statusTab === "WAIT_RECEIVE") {
             buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
-            buttons.push(afterSaleAction);
+            if (afterSaleAction) {
+                buttons.push(afterSaleAction);
+            }
         }
         if (statusTab === "FINISHED") {
             if (statusLabel.includes("已评价")) {
@@ -5113,13 +5188,20 @@
             } else {
                 buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
             }
-            buttons.push(afterSaleAction);
+            if (afterSaleAction) {
+                buttons.push(afterSaleAction);
+            }
         }
         if (isReturned && statusTab !== "FINISHED") {
             buttons.push(`<button type="button" data-action="viewAfterSale" style="${primaryBtnStyle}">查看售后</button>`);
         }
         if (!buttons.length) {
-            buttons.push(afterSaleAction);
+            if (afterSaleAction) {
+                buttons.push(afterSaleAction);
+            }
+        }
+        if (!buttons.length) {
+            return "";
         }
 
         return `
@@ -5397,6 +5479,12 @@
         if (!code) {
             return;
         }
+        const opt = options && typeof options === "object" ? options : {};
+        const skipFallback = !!(opt.skipFallback === true);
+        const retryCountRaw = opt.retryCount;
+        const retryCount = Number.isFinite(Number(retryCountRaw)) ? Math.max(0, Math.floor(Number(retryCountRaw))) : 0;
+        const retryDelayMsRaw = opt.retryDelayMs;
+        const retryDelayMs = Number.isFinite(Number(retryDelayMsRaw)) ? Math.max(0, Math.floor(Number(retryDelayMsRaw))) : 0;
         const shouldExpandAfterSale = !!(options && options.expandAfterSale === true);
         if (!shouldExpandAfterSale) {
             chatExpandedAfterSaleOrderCodes.clear();
@@ -5408,9 +5496,19 @@
             return;
         }
         wrap.content.innerHTML = "<div style=\"padding:0.75rem; color:var(--text-secondary);\">订单详情加载中...</div>";
-        let result = await fetchOrderDetailFromMall(code);
-        let payload = result && result.ok ? result.data : (result ? result.raw : null);
-        if (!isMeaningfulOrderDetailPayload(payload) && currentUserId != null) {
+        let result = null;
+        let payload = null;
+        for (let i = 0; i <= retryCount; i += 1) {
+            result = await fetchOrderDetailFromMall(code);
+            payload = result && result.ok ? result.data : (result ? result.raw : null);
+            if (isMeaningfulOrderDetailPayload(payload)) {
+                break;
+            }
+            if (i < retryCount && retryDelayMs > 0) {
+                await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+            }
+        }
+        if (!skipFallback && !isMeaningfulOrderDetailPayload(payload) && currentUserId != null) {
             const resolved = await resolveOrderDetailCodeByToken(currentUserId, code);
             if (resolved && resolved !== code) {
                 result = await fetchOrderDetailFromMall(resolved);
@@ -5427,10 +5525,11 @@
         if (!isMeaningfulOrderDetailPayload(payload)) {
             wrap.content.innerHTML = "<div style=\"padding:0.75rem; color:var(--text-secondary);\">订单详情加载失败，请先输入“查看订单”确认订单是否创建成功。</div>";
             scheduleChatScrollToBottom(wrap.container);
-            return;
+            return false;
         }
         renderOrderDetailMessageContent(wrap.content, payload, { createdAt, persist: options && options.persist });
         scheduleChatScrollToBottom(wrap.container);
+        return true;
     }
 
     function renderOrderConfirmationInChat(selectedItems, options) {

@@ -57,7 +57,7 @@ class OrderServiceTest {
         ));
         when(mallOrderClient.submit(any())).thenReturn(Map.of(
                 "success", true,
-                "data", Map.of("orderNo", "ORDER123")
+                "data", Map.of("code", "ORDER123")
         ));
         ObjectMapper objectMapper = new ObjectMapper();
         OrderService service = new OrderService(mallOrderClient, objectMapper);
@@ -95,7 +95,7 @@ class OrderServiceTest {
         ));
         when(mallOrderClient.submit(any())).thenReturn(Map.of(
                 "success", true,
-                "data", Map.of("orderNo", "ORDER123")
+                "data", Map.of("code", "ORDER123")
         ));
         OrderService service = new OrderService(mallOrderClient, new ObjectMapper());
 

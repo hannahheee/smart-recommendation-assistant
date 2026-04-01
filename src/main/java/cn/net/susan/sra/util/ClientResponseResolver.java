@@ -360,16 +360,16 @@ public final class ClientResponseResolver {
             return ApiResponse.ok(null);
         }
         if (data instanceof JsonNode node) {
-            String id = extractFirstText(node, List.of("orderNo", "orderSn", "sn", "orderId", "id"));
-            return ApiResponse.ok(id);
+            String code = extractFirstText(node, List.of("code"));
+            return ApiResponse.ok(code);
         }
         if (data instanceof String s) {
             return ApiResponse.ok(s);
         }
         try {
             JsonNode node = objectMapper.valueToTree(data);
-            String id = extractFirstText(node, List.of("orderNo", "orderSn", "sn", "orderId", "id"));
-            return ApiResponse.ok(id);
+            String code = extractFirstText(node, List.of("code"));
+            return ApiResponse.ok(code);
         } catch (Exception e) {
             return ApiResponse.ok(String.valueOf(data));
         }

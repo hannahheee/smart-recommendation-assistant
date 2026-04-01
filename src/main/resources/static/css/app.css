@@ -23,11 +23,17 @@ body {
     color: var(--text-primary);
     height: 100vh;
     display: flex;
-    overflow: hidden;
+}
+
+body:not(.auth-body) {
+    min-width: 1200px;
+    overflow-x: auto;
+    overflow-y: hidden;
 }
 
 .sidebar {
     width: 260px;
+    flex: 0 0 260px;
     background-color: var(--sidebar-bg);
     border-right: 1px solid var(--border-color);
     display: flex;
@@ -788,86 +794,6 @@ body {
 .btn-primary-sm:hover {
     background: var(--primary-color);
     color: white;
-}
-
-@media (max-width: 1200px) {
-    .rec-grid,
-    .guess-section {
-        grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
-    }
-}
-
-@media (max-width: 992px) {
-    .sidebar {
-        padding: 1rem;
-    }
-    .sidebar .logo span,
-    .sidebar .nav-link span,
-    .sidebar .user-info,
-    .sidebar .user-profile i {
-        display: none;
-    }
-    .sidebar .logo,
-    .sidebar .nav-link {
-        justify-content: center;
-    }
-    .sidebar .nav-link {
-        padding: 0.875rem 0;
-    }
-    .user-profile {
-        justify-content: center;
-        padding-top: 1rem;
-    }
-    .search-bar {
-        width: 300px;
-    }
-}
-
-@media (max-width: 768px) {
-    body {
-        flex-direction: column;
-        height: 100vh;
-    }
-    .sidebar {
-        width: 100%;
-        height: auto;
-        flex-direction: row;
-        align-items: center;
-        justify-content: space-between;
-        padding: 0.5rem 1rem;
-        border-right: none;
-        border-bottom: 1px solid var(--border-color);
-    }
-    .sidebar .logo {
-        margin-bottom: 0;
-    }
-    .nav-menu {
-        display: flex;
-        flex: 0;
-        gap: 1rem;
-        margin: 0;
-    }
-    .nav-item {
-        margin-bottom: 0;
-    }
-    .user-profile {
-        display: none;
-    }
-    .header {
-        padding: 0 1rem;
-    }
-    .search-bar {
-        display: none;
-    }
-    .content-area {
-        padding: 1rem;
-    }
-    .guess-section {
-        gap: 1rem;
-    }
-    .guess-card {
-        min-width: 240px;
-    }
 }
 
 .auth-layout {

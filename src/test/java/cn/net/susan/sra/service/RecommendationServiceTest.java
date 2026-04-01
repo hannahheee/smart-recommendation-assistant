@@ -1,9 +1,5 @@
 package cn.net.susan.sra.service;
 
-import cn.net.susan.sra.client.api.MallUserClient;
-import cn.net.susan.sra.client.dto.ResponsePageEntity;
-import cn.net.susan.sra.client.dto.UserBrowsingHistoryDTO;
-import cn.net.susan.sra.client.dto.UserCollectionDTO;
 import cn.net.susan.sra.config.RecommendationProperties;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
@@ -45,9 +41,6 @@ class RecommendationServiceTest {
     private VectorStore vectorStore;
     
     @Mock
-    private MallUserClient mallUserClient;
-
-    @Mock
     private ChatClient chatClient;
 
     @Mock
@@ -78,7 +71,7 @@ class RecommendationServiceTest {
         org.mockito.Mockito.lenient().when(recommendationProperties.getDailyPicks()).thenReturn(new ArrayList<>());
         org.mockito.Mockito.lenient().when(recommendationProperties.getPersonalized()).thenReturn(new ArrayList<>());
         
-        recommendationService = new RecommendationService(chatClientBuilder, vectorStore, mallUserClient, redisTemplate, recommendationProperties);
+        recommendationService = new RecommendationService(chatClientBuilder, vectorStore, redisTemplate, recommendationProperties);
     }
 
     @Test
@@ -205,23 +198,9 @@ class RecommendationServiceTest {
     }
 
     @Test
-    void recommendPersonalized_shouldUseUserHistory() {
+    void recommendPersonalized_shouldUseHotProductsQuery() {
         // Arrange
         Long userId = 1L;
-
-        // Mock MallUserClient Browsing History
-        ResponsePageEntity<UserBrowsingHistoryDTO> history = new ResponsePageEntity<>();
-        UserBrowsingHistoryDTO historyItem = new UserBrowsingHistoryDTO();
-        historyItem.setProductName("Gaming Mouse");
-        history.setList(List.of(historyItem));
-        when(mallUserClient.getBrowsingHistory(userId, 1, 5)).thenReturn(history);
-
-        // Mock MallUserClient Collections
-        ResponsePageEntity<UserCollectionDTO> collections = new ResponsePageEntity<>();
-        UserCollectionDTO collectionItem = new UserCollectionDTO();
-        collectionItem.setProductName("Mechanical Keyboard");
-        collections.setList(List.of(collectionItem));
-        when(mallUserClient.getCollections(userId, 1, 5)).thenReturn(collections);
 
         // Mock Vector Store
         Document doc1 = new Document("Keyboard 1");
@@ -244,12 +223,11 @@ class RecommendationServiceTest {
         // Assert
         assertEquals(1, response.getItems().size());
         
-        // Verify Vector Store Search Query contains user interests
+        // Verify Vector Store Search Query uses default hot products
         ArgumentCaptor<SearchRequest> searchRequestCaptor = ArgumentCaptor.forClass(SearchRequest.class);
         verify(vectorStore).similaritySearch(searchRequestCaptor.capture());
         String searchQuery = searchRequestCaptor.getValue().getQuery();
-        assertTrue(searchQuery.contains("Gaming Mouse"));
-        assertTrue(searchQuery.contains("Mechanical Keyboard"));
+        assertEquals("热门商品", searchQuery);
     }
 
     @Test

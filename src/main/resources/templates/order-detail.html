@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <style>
         html, body { margin: 0; padding: 0; height: 100%; }
-        body { display: flex; min-height: 100vh; overflow: hidden; background-color: #F3F4F6; color: #111827; }
+        body { display: flex; min-height: 100vh; overflow-x: auto; overflow-y: hidden; background-color: #F3F4F6; color: #111827; }
         .sidebar { width: 260px; flex: 0 0 260px; display: flex; flex-direction: column; }
         .main-content { flex: 1; display: flex; flex-direction: column; overflow: hidden; min-width: 0; }
         .content-area { flex: 1; overflow: auto; }
@@ -1268,10 +1268,11 @@
         const primaryBtnStyle = btnStyle + " border-color: var(--primary-color); color: var(--primary-color);";
         const dangerBtnStyle = btnStyle + " border-color:#EF4444; color:#EF4444;";
         const hasAfterSale = !!(options && options.hasAfterSale);
+        const isCanceled = statusLabel.includes("取消");
         const isReturned = statusLabel.includes("已退货") || statusLabel.includes("已退款") || statusLabel.includes("退款") || statusLabel.includes("退货申请");
         const afterSaleAction = (hasAfterSale || isReturned)
             ? `<button type="button" data-action="viewAfterSale" style="${btnStyle}">查看售后</button>`
-            : `<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`;
+            : (isCanceled ? "" : `<button type="button" data-action="afterSale" style="${btnStyle}">申请售后</button>`);
 
         const buttons = [];
         if (statusTab === "WAIT_PAY" || (statusTab === "WAIT_DELIVERY" && !statusLabel.includes("已支付"))) {
@@ -1279,7 +1280,9 @@
         }
         if (statusTab === "WAIT_RECEIVE") {
             buttons.push(`<button type="button" data-action="receive" style="${primaryBtnStyle}">确认收货</button>`);
-            buttons.push(afterSaleAction);
+            if (afterSaleAction) {
+                buttons.push(afterSaleAction);
+            }
         }
         if (statusTab === "FINISHED") {
             if (statusLabel.includes("已评价")) {
@@ -1287,13 +1290,20 @@
             } else {
                 buttons.push(`<button type="button" data-action="review" style="${primaryBtnStyle}">评价</button>`);
             }
-            buttons.push(afterSaleAction);
+            if (afterSaleAction) {
+                buttons.push(afterSaleAction);
+            }
         }
         if (isReturned && statusTab !== "FINISHED") {
             buttons.push(`<button type="button" data-action="viewAfterSale" style="${primaryBtnStyle}">查看售后</button>`);
         }
         if (!buttons.length) {
-            buttons.push(afterSaleAction);
+            if (afterSaleAction) {
+                buttons.push(afterSaleAction);
+            }
+        }
+        if (!buttons.length) {
+            return "";
         }
         return `
             <div style="margin-top:1rem; padding-top:1rem; border-top:1px solid var(--border-color); display:flex; gap:0.6rem; justify-content:flex-end; flex-wrap:wrap;">
