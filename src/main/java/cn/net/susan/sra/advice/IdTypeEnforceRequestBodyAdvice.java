@@ -1,6 +1,6 @@
-package cn.net.susan.sra.handler;
+package cn.net.susan.sra.advice;
 
-import cn.net.susan.sra.domain.BusinessException;
+import cn.net.susan.sra.exception.BusinessException;
 import cn.net.susan.sra.util.AssertUtil;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;

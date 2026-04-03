@@ -2,20 +2,23 @@ package cn.net.susan.sra.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
-import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.converter.json.Jackson2ObjectMapperBuilder;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-@SpringBootTest
 /**
  * 配置类：JacksonLongAsStringConfigTest
  */
 class JacksonLongAsStringConfigTest {
 
-    @Autowired
-    private ObjectMapper objectMapper;
+    private final ObjectMapper objectMapper;
+
+    JacksonLongAsStringConfigTest() {
+        Jackson2ObjectMapperBuilder builder = new Jackson2ObjectMapperBuilder();
+        new JacksonLongAsStringConfig().jacksonLongAsStringCustomizer().customize(builder);
+        this.objectMapper = builder.build();
+    }
 
     @Test
     void should_serialize_long_as_string_when_writeValue() throws Exception {
@@ -53,4 +56,3 @@ class JacksonLongAsStringConfigTest {
     record Ids(Long userId, Long cartItemId, int quantity) {
     }
 }
-

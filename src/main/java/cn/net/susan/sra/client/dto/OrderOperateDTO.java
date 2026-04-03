@@ -1,17 +1,16 @@
-package cn.net.susan.sra.domain;
+package cn.net.susan.sra.client.dto;
 
-import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
 import java.io.Serializable;
 import java.util.List;
 import lombok.Data;
 
-@Data
-@Schema(description = "订单操作请求参数")
 /**
  * 领域对象：OrderOperateDTO
  */
+@Data
+@Schema(description = "订单操作请求参数")
 public class OrderOperateDTO implements Serializable {
 
     private static final long serialVersionUID = 1L;
@@ -47,3 +46,4 @@ public class OrderOperateDTO implements Serializable {
     @Schema(description = "商品评价明细")
     private List<OrderEvaluateProductItemDTO> itemReviews;
 }
+

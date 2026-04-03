@@ -1,9 +1,12 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.domain.ChatRequest;
+import cn.net.susan.sra.user.UserContext;
 import cn.net.susan.sra.tool.CartTools;
 import cn.net.susan.sra.tool.OrderTools;
 import cn.net.susan.sra.tool.ProductTools;
+import cn.net.susan.sra.user.UserContextHolder;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -33,6 +36,12 @@ class ShoppingAssistantServiceTest {
     private VectorStore vectorStore;
 
     @Mock
+    private RagService ragService;
+
+    @Mock
+    private PromptService promptService;
+
+    @Mock
     private ProductTools productTools;
 
     @Mock
@@ -54,7 +63,13 @@ class ShoppingAssistantServiceTest {
 
     @BeforeEach
     void setUp() {
-        shoppingAssistantService = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        UserContextHolder.set(UserContext.builder().userId(1L).build());
+        shoppingAssistantService = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+    }
+
+    @AfterEach
+    void tearDown() {
+        UserContextHolder.clear();
     }
 
     @Test
@@ -62,6 +77,9 @@ class ShoppingAssistantServiceTest {
         // Arrange
         ChatRequest request = new ChatRequest();
         request.setMessage("Is iPhone 15 in stock?");
+        when(promptService.buildUserPrompt(1L, "Is iPhone 15 in stock?")).thenReturn("[userId:1]\nIs iPhone 15 in stock?");
+        when(promptService.buildToolAwarePrompt("[userId:1]\nIs iPhone 15 in stock?")).thenReturn("[userId:1]\nIs iPhone 15 in stock?");
+        when(promptService.shouldSkipRagAdvisorForToolFlow("[userId:1]\nIs iPhone 15 in stock?")).thenReturn(false);
 
         // Mock Chat Client Fluent API
         when(chatClientBuilder.defaultTools(productTools, cartTools, orderTools)).thenReturn(chatClientBuilder);
@@ -86,7 +104,12 @@ class ShoppingAssistantServiceTest {
     void chat_shouldSkipRagAdvisor_whenExplicitToolInvocationPresent() {
         ChatRequest request = new ChatRequest();
         request.setMessage("我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。");
-        request.setUserId("1");
+        when(promptService.buildUserPrompt(1L, "我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。"))
+                .thenReturn("[userId:1]\n我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。");
+        when(promptService.buildToolAwarePrompt("[userId:1]\n我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。"))
+                .thenReturn("[userId:1]\n我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。");
+        when(promptService.shouldSkipRagAdvisorForToolFlow("[userId:1]\n我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。"))
+                .thenReturn(true);
 
         when(chatClientBuilder.defaultTools(productTools, cartTools, orderTools)).thenReturn(chatClientBuilder);
         when(chatClientBuilder.build()).thenReturn(chatClient);

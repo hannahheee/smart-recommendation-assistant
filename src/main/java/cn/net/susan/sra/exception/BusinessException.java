@@ -1,4 +1,4 @@
-package cn.net.susan.sra.domain;
+package cn.net.susan.sra.exception;
 
 import org.springframework.http.HttpStatus;
 

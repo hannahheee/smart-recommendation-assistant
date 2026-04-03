@@ -1,6 +1,6 @@
 package cn.net.susan.sra.util;
 
-import cn.net.susan.sra.domain.BusinessException;
+import cn.net.susan.sra.exception.BusinessException;
 import org.springframework.http.HttpStatus;
 import org.springframework.lang.Nullable;
 import org.springframework.util.CollectionUtils;

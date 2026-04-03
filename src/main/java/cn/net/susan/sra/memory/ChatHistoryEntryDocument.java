@@ -7,10 +7,10 @@ import org.springframework.data.annotation.Id;
 import org.springframework.data.mongodb.core.index.Indexed;
 import org.springframework.data.mongodb.core.mapping.Document;
 
-@Document("chat_history_entries")
 /**
  * 内存存储组件：ChatHistoryEntryDocument
  */
+@Document("chat_history_entries")
 public class ChatHistoryEntryDocument {
 
     @Id

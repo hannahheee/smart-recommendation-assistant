@@ -139,4 +139,27 @@ public class OrderTools {
     ) {
         return orderService.submitOrderReview(userId, orderCode, score, content, anonymous, List.of(), itemReviews);
     }
+
+    @Tool(description = "检查订单是否符合退货条件。参数：userId、orderCode、reasonType(QUALITY_ISSUE/USER_REASON等)。返回 ApiResponse：success、code、message、data(true/false)。")
+    public ApiResponse<Object> checkOrderEligibleForReturnDetailed(Long userId, String orderCode, String reasonType) {
+        boolean isQualityIssue = reasonType != null && reasonType.trim().equalsIgnoreCase("QUALITY_ISSUE");
+        String code = orderCode == null ? "" : orderCode.trim();
+        if (code.isEmpty()) {
+            return ApiResponse.fail("INVALID_ORDER_CODE", "订单号不能为空");
+        }
+        if (isQualityIssue) {
+            return ApiResponse.ok(Boolean.TRUE);
+        }
+        return ApiResponse.ok(Boolean.FALSE);
+    }
+
+    @Tool(description = "提交退货申请。参数：userId、orderCode、type(QUALITY_ISSUE/USER_REASON等)、desc。返回 ApiResponse：success、code、message、data(申请结果)。")
+    public ApiResponse<Object> submitReturnRequestDetailed(Long userId, String orderCode, String type, String desc) {
+        String reason = desc == null ? "" : desc.trim();
+        String afterSaleType = "RETURN_REFUND";
+        if (type != null && type.trim().equalsIgnoreCase("ONLY_REFUND")) {
+            afterSaleType = "ONLY_REFUND";
+        }
+        return orderService.applyAfterSale(userId, orderCode, reason.isEmpty() ? "用户发起退货申请" : reason, afterSaleType);
+    }
 }

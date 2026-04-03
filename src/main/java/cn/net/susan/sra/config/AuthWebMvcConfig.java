@@ -1,23 +1,25 @@
 package cn.net.susan.sra.config;
 
-import cn.net.susan.sra.web.interceptor.UserContextInterceptor;
+import cn.net.susan.sra.user.UserContextInterceptor;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
 
-@Configuration
 /**
  * 配置类：AuthWebMvcConfig
  */
+@Configuration
 public class AuthWebMvcConfig implements WebMvcConfigurer {
+    @Autowired
+    private UserContextInterceptor userContextInterceptor;
 
-/**
- * 新增Interceptors
- *
- * @param registry 参数
- */
+    /**
+     * 新增Interceptors
+     *
+     * @param registry 参数
+     */
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(userContextInterceptor)
@@ -28,8 +30,6 @@ public class AuthWebMvcConfig implements WebMvcConfigurer {
                 .excludePathPatterns("/login");
     }
 
-    @Autowired
-    private UserContextInterceptor userContextInterceptor;
 
     static class LoginRequiredInterceptor implements HandlerInterceptor {
 

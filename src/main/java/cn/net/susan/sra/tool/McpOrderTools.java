@@ -1,5 +1,6 @@
 package cn.net.susan.sra.tool;
 
+import cn.net.susan.sra.client.dto.OrderEvaluateProductItemDTO;
 import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.mcp.LocalMcpClient;
 import cn.net.susan.sra.mcp.server.OrderMcpServer;
@@ -95,6 +96,62 @@ public class McpOrderTools {
         log.warn("mcp.order.fallback applyAfterSaleDetailed, userId={}, orderCode={}, afterSaleType={}, code={}",
                 userId, orderCode, afterSaleType, McpToolSupport.responseCode(response));
         return orderTools.applyAfterSaleDetailed(userId, orderCode, afterSaleType, reason);
+    }
+
+    @Tool(description = "检查订单是否符合退货条件。参数：userId、orderCode、reasonType(QUALITY_ISSUE/USER_REASON等)。返回 ApiResponse：success、code、message、data(true/false)。")
+    public ApiResponse<Object> checkOrderEligibleForReturnDetailed(Long userId, String orderCode, String reasonType) {
+        ApiResponse<Object> response = invoke(
+                "checkOrderEligibleForReturnDetailed",
+                McpToolSupport.mapOf("userId", userId, "orderCode", orderCode, "reasonType", reasonType)
+        );
+        if (isSuccess(response) || !fallbackLocal) {
+            return response;
+        }
+        log.warn("mcp.order.fallback checkOrderEligibleForReturnDetailed, userId={}, orderCode={}, code={}",
+                userId, orderCode, McpToolSupport.responseCode(response));
+        return orderTools.checkOrderEligibleForReturnDetailed(userId, orderCode, reasonType);
+    }
+
+    @Tool(description = "提交退货申请。参数：userId、orderCode、type(QUALITY_ISSUE/USER_REASON等)、desc。返回 ApiResponse：success、code、message、data(申请结果)。")
+    public ApiResponse<Object> submitReturnRequestDetailed(Long userId, String orderCode, String type, String desc) {
+        ApiResponse<Object> response = invoke(
+                "submitReturnRequestDetailed",
+                McpToolSupport.mapOf("userId", userId, "orderCode", orderCode, "type", type, "desc", desc)
+        );
+        if (isSuccess(response) || !fallbackLocal) {
+            return response;
+        }
+        log.warn("mcp.order.fallback submitReturnRequestDetailed, userId={}, orderCode={}, type={}, code={}",
+                userId, orderCode, type, McpToolSupport.responseCode(response));
+        return orderTools.submitReturnRequestDetailed(userId, orderCode, type, desc);
+    }
+
+    @Tool(description = "提交订单商品评价。参数：userId、orderCode、score(1~5)、content、anonymous、itemReviews。返回 ApiResponse：success、code、message、data(评价结果)。")
+    public ApiResponse<Object> submitOrderReviewDetailed(
+            Long userId,
+            String orderCode,
+            Integer score,
+            String content,
+            Boolean anonymous,
+            List<OrderEvaluateProductItemDTO> itemReviews
+    ) {
+        ApiResponse<Object> response = invoke(
+                "submitOrderReviewDetailed",
+                McpToolSupport.mapOf(
+                        "userId", userId,
+                        "orderCode", orderCode,
+                        "score", score,
+                        "content", content,
+                        "anonymous", anonymous,
+                        "itemReviews", itemReviews
+                )
+        );
+        if (isSuccess(response) || !fallbackLocal) {
+            return response;
+        }
+        log.warn("mcp.order.fallback submitOrderReviewDetailed, userId={}, orderCode={}, code={}",
+                userId, orderCode, McpToolSupport.responseCode(response));
+        return orderTools.submitOrderReviewDetailed(userId, orderCode, score, content, anonymous, itemReviews);
     }
 
     private ApiResponse<Object> invoke(String toolName, Map<String, Object> arguments) {
