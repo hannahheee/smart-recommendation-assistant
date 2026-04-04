@@ -5,10 +5,10 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Service;
 
-@Service
 /**
  * 业务服务：RateLimiterService
  */
+@Service
 public class RateLimiterService {
     private final Map<String, Bucket> buckets = new ConcurrentHashMap<>();
     private final int capacityPerMinute;

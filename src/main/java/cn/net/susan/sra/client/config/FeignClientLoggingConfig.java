@@ -7,6 +7,7 @@ import feign.Response;
 import feign.Util;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
+
 import java.io.IOException;
 import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
@@ -15,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Pattern;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -23,39 +25,38 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.util.StringUtils;
 
-@Configuration
 /**
  * 配置类：FeignClientLoggingConfig
  */
+@Configuration
 public class FeignClientLoggingConfig {
-
     private static final String TOKEN_COOKIE_NAME = "SRA_TOKEN";
 
-/**
- * 执行 feignLogger
- *
- * @return 返回值
- */
+    /**
+     * 执行 feignLogger
+     *
+     * @return 返回值
+     */
     @Bean
     public Logger feignLogger() {
         return new InfoFeignLogger();
     }
 
-/**
- * 执行 feignLoggerLevel
- *
- * @return 返回值
- */
+    /**
+     * 执行 feignLoggerLevel
+     *
+     * @return 返回值
+     */
     @Bean
     public Logger.Level feignLoggerLevel() {
         return Logger.Level.FULL;
     }
 
-/**
- * 执行 authTokenRelayInterceptor
- *
- * @return 返回值
- */
+    /**
+     * 执行 authTokenRelayInterceptor
+     *
+     * @return 返回值
+     */
     @Bean
     public RequestInterceptor authTokenRelayInterceptor() {
         return template -> {

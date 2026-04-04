@@ -1,10 +1,8 @@
-package cn.net.susan.sra.web.interceptor;
+package cn.net.susan.sra.user;
 
 import cn.net.susan.sra.client.api.MallUserClient;
 import cn.net.susan.sra.config.AuthProperties;
-import cn.net.susan.sra.domain.UserContext;
 import cn.net.susan.sra.util.AssertUtil;
-import cn.net.susan.sra.util.UserContextHolder;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.Cookie;
@@ -21,6 +19,21 @@ import org.springframework.web.servlet.HandlerInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.util.AntPathMatcher;
 
+/**
+ * 用户上下文拦截器
+ *
+ * <p>在请求进入 Controller 之前解析当前用户身份，并写入 {@link UserContextHolder}：
+ * 业务代码可以通过 {@link UserContextHolder#getUserId()} 直接获取用户ID。</p>
+ *
+ * <p>支持多种来源的身份解析：</p>
+ * <ul>
+ *   <li>请求头：X-User-Id / X-User-Nickname 等</li>
+ *   <li>Authorization：Bearer Token（支持解析 JWT payload 中的 userId / uid / sub）</li>
+ *   <li>Cookie：SRA_TOKEN</li>
+ * </ul>
+ *
+ * <p>对于配置允许匿名访问的 GET 路径（AuthProperties.anonymousGetPaths），将跳过登录校验。</p>
+ */
 @Component
 public class UserContextInterceptor implements HandlerInterceptor {
 
@@ -34,6 +47,16 @@ public class UserContextInterceptor implements HandlerInterceptor {
         this.objectMapper = objectMapper;
     }
 
+    /**
+     * 请求进入前：解析并写入用户上下文
+     *
+     * <p>若当前路径允许匿名访问，则直接放行；否则必须解析出有效 userId。</p>
+     *
+     * @param request  HTTP 请求
+     * @param response HTTP 响应
+     * @param handler  处理器
+     * @return true 继续执行；false 中断请求
+     */
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
         String uri = request != null ? request.getRequestURI() : null;
@@ -49,6 +72,16 @@ public class UserContextInterceptor implements HandlerInterceptor {
         return true;
     }
 
+    /**
+     * 请求完成后：清理线程上下文
+     *
+     * <p>必须清理 ThreadLocal，防止线程复用导致的上下文串号。</p>
+     *
+     * @param request  HTTP 请求
+     * @param response HTTP 响应
+     * @param handler  处理器
+     * @param ex       异常（可为空）
+     */
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) {
         UserContextHolder.clear();

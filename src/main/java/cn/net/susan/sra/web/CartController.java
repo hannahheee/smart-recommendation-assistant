@@ -8,7 +8,7 @@ import cn.net.susan.sra.domain.CartSelectionRequest;
 import cn.net.susan.sra.domain.CartUpdateQuantityRequest;
 import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.CartService;
-import cn.net.susan.sra.util.UserContextHolder;
+import cn.net.susan.sra.user.UserContextHolder;
 import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import jakarta.validation.Valid;

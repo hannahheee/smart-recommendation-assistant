@@ -79,6 +79,28 @@ public class OrderMcpServer implements McpServer {
                             McpServerSupport.asString(args.get("afterSaleType")),
                             McpServerSupport.asString(args.get("reason"))
                     ));
+            case "checkOrderEligibleForReturnDetailed" ->
+                    McpServerSupport.toObject(orderTools.checkOrderEligibleForReturnDetailed(
+                            McpServerSupport.asLong(args.get("userId")),
+                            McpServerSupport.asString(args.get("orderCode")),
+                            McpServerSupport.asString(args.get("reasonType"))
+                    ));
+            case "submitReturnRequestDetailed" ->
+                    McpServerSupport.toObject(orderTools.submitReturnRequestDetailed(
+                            McpServerSupport.asLong(args.get("userId")),
+                            McpServerSupport.asString(args.get("orderCode")),
+                            McpServerSupport.asString(args.get("type")),
+                            McpServerSupport.asString(args.get("desc"))
+                    ));
+            case "submitOrderReviewDetailed" ->
+                    McpServerSupport.toObject(orderTools.submitOrderReviewDetailed(
+                            McpServerSupport.asLong(args.get("userId")),
+                            McpServerSupport.asString(args.get("orderCode")),
+                            McpServerSupport.asInt(args.get("score")),
+                            McpServerSupport.asString(args.get("content")),
+                            args.get("anonymous") instanceof Boolean b ? b : null,
+                            java.util.List.of()
+                    ));
             default -> McpServerSupport.toolNotFound(name);
         };
     }

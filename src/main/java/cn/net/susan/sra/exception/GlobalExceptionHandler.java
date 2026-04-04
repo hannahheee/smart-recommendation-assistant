@@ -1,7 +1,6 @@
-package cn.net.susan.sra.handler;
+package cn.net.susan.sra.exception;
 
 import cn.net.susan.sra.domain.ApiResponse;
-import cn.net.susan.sra.domain.BusinessException;
 import jakarta.validation.ConstraintViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -10,10 +9,10 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
-@RestControllerAdvice
 /**
  * Web 处理器：GlobalExceptionHandler
  */
+@RestControllerAdvice
 public class GlobalExceptionHandler {
 
     /**

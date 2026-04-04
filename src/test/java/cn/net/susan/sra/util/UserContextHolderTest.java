@@ -1,7 +1,8 @@
 package cn.net.susan.sra.util;
 
-import cn.net.susan.sra.domain.BusinessException;
-import cn.net.susan.sra.domain.UserContext;
+import cn.net.susan.sra.exception.BusinessException;
+import cn.net.susan.sra.user.UserContext;
+import cn.net.susan.sra.user.UserContextHolder;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpStatus;

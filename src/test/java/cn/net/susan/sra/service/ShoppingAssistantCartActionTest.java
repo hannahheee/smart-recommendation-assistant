@@ -35,6 +35,12 @@ class ShoppingAssistantCartActionTest {
     private VectorStore vectorStore;
 
     @Mock
+    private RagService ragService;
+
+    @Mock
+    private PromptService promptService;
+
+    @Mock
     private ProductTools productTools;
 
     @Mock
@@ -45,7 +51,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldAddFirstProduct_whenUserSaysFirst() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         ChatRecommendedProduct p1 = new ChatRecommendedProduct();
         p1.setProductId("1001");
@@ -74,7 +80,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldReturnFailureReason_whenToolAddFailed() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         ChatRecommendedProduct p1 = new ChatRecommendedProduct();
         p1.setProductId("1001");
@@ -92,7 +98,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldUpdateQuantity_whenUserSaysProductId() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO cartItem = new ShoppingCartProductDTO();
         cartItem.setId(10L);
@@ -129,7 +135,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldUpdateQuantity_whenUserSaysReduceTo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO cartItem = new ShoppingCartProductDTO();
         cartItem.setId(10L);
@@ -166,7 +172,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldDeleteSecondCartItem_whenUserSaysOrdinal() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO item1 = new ShoppingCartProductDTO();
         item1.setId(10L);
@@ -205,7 +211,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldClearCart_whenUserSaysClearCart() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO item1 = new ShoppingCartProductDTO();
         item1.setId(10L);
@@ -243,7 +249,7 @@ class ShoppingAssistantCartActionTest {
 
     @Test
     void handleCartAction_shouldAskUserToSpecify_whenCannotResolveProduct() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
 
         String answer = service.handleCartAction(1L, "我想买第一个商品", List.of());
 

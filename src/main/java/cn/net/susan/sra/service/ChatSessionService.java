@@ -6,6 +6,7 @@ import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
 
+import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.domain.ChatSession;
 
 import java.util.List;
@@ -79,7 +80,7 @@ public class ChatSessionService {
      * @param sessionId 参数
      * @param products  参数
      */
-    public void updateLastRecommendedProducts(String sessionId, List<cn.net.susan.sra.domain.ChatRecommendedProduct> products) {
+    public void updateLastRecommendedProducts(String sessionId, List<ChatRecommendedProduct> products) {
         ChatSession s = sessions.get(sessionId);
         if (s != null) {
             s.setLastRecommendedProducts(products);

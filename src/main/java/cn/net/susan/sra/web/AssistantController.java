@@ -12,7 +12,7 @@ import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import cn.net.susan.sra.service.AssistantOrchestratorService;
-import cn.net.susan.sra.util.UserContextHolder;
+import cn.net.susan.sra.user.UserContextHolder;
 import jakarta.validation.Valid;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.web.bind.annotation.GetMapping;

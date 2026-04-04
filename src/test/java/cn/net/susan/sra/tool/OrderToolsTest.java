@@ -87,4 +87,38 @@ class OrderToolsTest {
         assertTrue(resp.isSuccess());
         verify(orderService).applyAfterSale(1L, "ORDER123", "不想要了", "RETURN_REFUND");
     }
+
+    @Test
+    void checkOrderEligibleForReturnDetailed_shouldReturnTrue_whenQualityIssue() {
+        CartSelectionService cartSelectionService = new CartSelectionService();
+        OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+
+        ApiResponse<Object> resp = orderTools.checkOrderEligibleForReturnDetailed(1L, "ORDER123", "QUALITY_ISSUE");
+
+        assertTrue(resp.isSuccess());
+        assertEquals(Boolean.TRUE, resp.getData());
+    }
+
+    @Test
+    void checkOrderEligibleForReturnDetailed_shouldReturnFalse_whenNotQualityIssue() {
+        CartSelectionService cartSelectionService = new CartSelectionService();
+        OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+
+        ApiResponse<Object> resp = orderTools.checkOrderEligibleForReturnDetailed(1L, "ORDER123", "USER_REASON");
+
+        assertTrue(resp.isSuccess());
+        assertEquals(Boolean.FALSE, resp.getData());
+    }
+
+    @Test
+    void submitReturnRequestDetailed_shouldDelegateToService_whenQualityIssue() {
+        CartSelectionService cartSelectionService = new CartSelectionService();
+        OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+        when(orderService.applyAfterSale(1L, "ORDER123", "杂音", "RETURN_REFUND")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
+
+        ApiResponse<Object> resp = orderTools.submitReturnRequestDetailed(1L, "ORDER123", "QUALITY_ISSUE", "杂音");
+
+        assertTrue(resp.isSuccess());
+        verify(orderService).applyAfterSale(1L, "ORDER123", "杂音", "RETURN_REFUND");
+    }
 }

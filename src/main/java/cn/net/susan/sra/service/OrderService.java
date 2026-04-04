@@ -8,15 +8,17 @@ import cn.net.susan.sra.client.dto.MallOrderSubmitDTO;
 import cn.net.susan.sra.client.dto.OrderReturnApplyDTO;
 import cn.net.susan.sra.client.dto.MallTradeCodeDTO;
 import cn.net.susan.sra.domain.ApiResponse;
-import cn.net.susan.sra.domain.BusinessException;
+import cn.net.susan.sra.exception.BusinessException;
 import cn.net.susan.sra.util.ClientResponseResolver;
 import cn.net.susan.sra.util.AssertUtil;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
+
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
+
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -33,24 +35,24 @@ public class OrderService {
     private final ObjectMapper objectMapper;
     private final MallOrderClient mallOrderClient;
 
-/**
- * 执行 OrderService
- *
- * @param mallOrderClient 参数
- * @param objectMapper 参数
- */
+    /**
+     * 执行 OrderService
+     *
+     * @param mallOrderClient 参数
+     * @param objectMapper    参数
+     */
     public OrderService(MallOrderClient mallOrderClient, ObjectMapper objectMapper) {
         this.mallOrderClient = mallOrderClient;
         this.objectMapper = objectMapper;
     }
 
-/**
- * 执行 submitOrder
- *
- * @param userId 参数
- * @param cartItemIds 参数
- * @return 返回值
- */
+    /**
+     * 执行 submitOrder
+     *
+     * @param userId      参数
+     * @param cartItemIds 参数
+     * @return 返回值
+     */
     public ApiResponse<String> submitOrder(Long userId, List<String> cartItemIds) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         List<String> ids = normalizeIdList(cartItemIds);
@@ -80,13 +82,13 @@ public class OrderService {
         }
     }
 
-/**
- * 执行 confirmOrder
- *
- * @param userId 参数
- * @param cartItemIds 参数
- * @return 返回值
- */
+    /**
+     * 执行 confirmOrder
+     *
+     * @param userId      参数
+     * @param cartItemIds 参数
+     * @return 返回值
+     */
     public ApiResponse<Object> confirmOrder(Long userId, List<String> cartItemIds) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         List<String> ids = normalizeIdList(cartItemIds);
@@ -103,14 +105,14 @@ public class OrderService {
         );
     }
 
-/**
- * 查询Orders
- *
- * @param userId 参数
- * @param pageNo 参数
- * @param pageSize 参数
- * @return 返回值
- */
+    /**
+     * 查询Orders
+     *
+     * @param userId   参数
+     * @param pageNo   参数
+     * @param pageSize 参数
+     * @return 返回值
+     */
     public ApiResponse<Object> queryOrders(Long userId, Integer pageNo, Integer pageSize) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         int pn = pageNo == null ? 1 : Math.max(pageNo, 1);
@@ -126,13 +128,13 @@ public class OrderService {
         );
     }
 
-/**
- * 执行 cancelOrder
- *
- * @param userId 参数
- * @param orderCode 参数
- * @return 返回值
- */
+    /**
+     * 执行 cancelOrder
+     *
+     * @param userId    参数
+     * @param orderCode 参数
+     * @return 返回值
+     */
     public ApiResponse<Object> cancelOrder(Long userId, String orderCode) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
@@ -155,13 +157,13 @@ public class OrderService {
         );
     }
 
-/**
- * 执行 receiveOrder
- *
- * @param userId 参数
- * @param orderCode 参数
- * @return 返回值
- */
+    /**
+     * 执行 receiveOrder
+     *
+     * @param userId    参数
+     * @param orderCode 参数
+     * @return 返回值
+     */
     public ApiResponse<Object> receiveOrder(Long userId, String orderCode) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
@@ -184,14 +186,14 @@ public class OrderService {
         );
     }
 
-/**
- * 执行 applyAfterSale
- *
- * @param userId 参数
- * @param orderCode 参数
- * @param reason 参数
- * @return 返回值
- */
+    /**
+     * 执行 applyAfterSale
+     *
+     * @param userId    参数
+     * @param orderCode 参数
+     * @param reason    参数
+     * @return 返回值
+     */
     public ApiResponse<Object> applyAfterSale(Long userId, String orderCode, String reason) {
         return applyAfterSale(userId, orderCode, reason, null);
     }
@@ -219,18 +221,18 @@ public class OrderService {
         return ApiResponse.fail("AFTER_SALE_APPLY_FAILED", "申请售后失败");
     }
 
-/**
- * 执行 submitOrderReview
- *
- * @param userId 参数
- * @param orderCode 参数
- * @param score 参数
- * @param content 参数
- * @param anonymous 参数
- * @param images 参数
- * @param itemReviews 参数
- * @return 返回值
- */
+    /**
+     * 执行 submitOrderReview
+     *
+     * @param userId      参数
+     * @param orderCode   参数
+     * @param score       参数
+     * @param content     参数
+     * @param anonymous   参数
+     * @param images      参数
+     * @param itemReviews 参数
+     * @return 返回值
+     */
     public ApiResponse<Object> submitOrderReview(
             Long userId,
             String orderCode,
@@ -359,14 +361,14 @@ public class OrderService {
         );
     }
 
-/**
- * 执行 markOrderPaid
- *
- * @param userId 参数
- * @param orderCode 参数
- * @param payChannel 参数
- * @return 返回值
- */
+    /**
+     * 执行 markOrderPaid
+     *
+     * @param userId     参数
+     * @param orderCode  参数
+     * @param payChannel 参数
+     * @return 返回值
+     */
     public ApiResponse<Object> markOrderPaid(Long userId, String orderCode, String payChannel) {
         AssertUtil.notNull(userId, HttpStatus.OK, "INVALID_USER_ID", "用户ID不合法");
         String code = orderCode == null ? "" : orderCode.trim();
@@ -549,7 +551,8 @@ public class OrderService {
         if (o == null) {
             return null;
         }
-        TypeReference<Map<String, Object>> typeRef = new TypeReference<>() {};
+        TypeReference<Map<String, Object>> typeRef = new TypeReference<>() {
+        };
         if (o instanceof Map<?, ?>) {
             try {
                 return objectMapper.convertValue(o, typeRef);

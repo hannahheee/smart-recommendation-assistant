@@ -6,7 +6,9 @@ import com.fasterxml.jackson.databind.DeserializationContext;
 import com.fasterxml.jackson.databind.JsonDeserializer;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.fasterxml.jackson.databind.ser.std.ToStringSerializer;
+
 import java.io.IOException;
+
 import org.springframework.boot.autoconfigure.jackson.Jackson2ObjectMapperBuilderCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -43,13 +45,13 @@ public class JacksonLongAsStringConfig {
             this.primitive = primitive;
         }
 
-/**
- * 执行 deserialize
- *
- * @param p 参数
- * @param ctxt 参数
- * @return 返回值
- */
+        /**
+         * 执行 deserialize
+         *
+         * @param p    参数
+         * @param ctxt 参数
+         * @return 返回值
+         */
         @Override
         public Long deserialize(JsonParser p, DeserializationContext ctxt) throws IOException {
             JsonToken token = p.currentToken();
