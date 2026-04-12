@@ -13,6 +13,8 @@ import java.util.Map;
  */
 public class ChatHistoryAppendRequest {
 
+    private String clientEntryId;
+
     @NotBlank
     private String sessionId;
 
@@ -27,6 +29,14 @@ public class ChatHistoryAppendRequest {
     private Map<String, Object> payload;
 
     private Instant createdAt;
+
+    public String getClientEntryId() {
+        return clientEntryId;
+    }
+
+    public void setClientEntryId(String clientEntryId) {
+        this.clientEntryId = clientEntryId;
+    }
 
     public String getSessionId() {
         return sessionId;

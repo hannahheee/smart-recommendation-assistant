@@ -2,6 +2,7 @@ package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.domain.ChatHistoryAppendRequest;
 import cn.net.susan.sra.domain.ChatHistoryEntry;
+import cn.net.susan.sra.domain.ChatHistoryPageResponse;
 import cn.net.susan.sra.domain.ChatHistoryResponse;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.SendMessageResponse;
@@ -17,7 +18,10 @@ import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ConcurrentMap;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 
 /**
@@ -34,6 +38,9 @@ public class ChatHistoryService {
 
     private final ObjectMapper objectMapper;
     private final ChatHistoryEntryRepository repository;
+
+    @Autowired(required = false)
+    private ChatSessionService chatSessionService;
 
     private final ConcurrentMap<String, List<ChatHistoryEntry>> localFallback = new ConcurrentHashMap<>();
 
@@ -104,6 +111,122 @@ public class ChatHistoryService {
     }
 
     /**
+     * 分页查询会话历史记录
+     *
+     * 返回结果按 createdAt 升序排列；分页采用“从最新往更早翻页”的游标方式：
+     * - 不传 beforeCreatedAt：返回最新 limit 条
+     * - 传 beforeCreatedAt：返回 createdAt 严格早于 beforeCreatedAt 的最新 limit 条
+     *
+     * 当数据库异常时，降级使用本地内存缓存的数据进行分页。
+     *
+     * @param sessionId       会话ID
+     * @param limit           每页条数（默认 50，最大 200）
+     * @param beforeCreatedAt 游标时间（可为空）
+     * @return 分页结果：sessionId、entries、hasMore、nextBeforeCreatedAt
+     */
+    public ChatHistoryPageResponse getHistoryPage(String sessionId, Integer limit, Instant beforeCreatedAt) {
+        String sid = sessionId == null ? "" : sessionId.trim();
+        int size = limit == null ? 50 : limit;
+        if (size <= 0) {
+            size = 50;
+        }
+        if (size > 200) {
+            size = 200;
+        }
+        if (sid.isBlank()) {
+            return new ChatHistoryPageResponse(sid, Collections.emptyList(), false, null);
+        }
+
+        try {
+            Pageable pageable = PageRequest.of(0, size + 1);
+            List<ChatHistoryEntryDocument> docs = beforeCreatedAt == null
+                    ? repository.findBySessionIdOrderByCreatedAtDesc(sid, pageable)
+                    : repository.findBySessionIdAndCreatedAtLessThanOrderByCreatedAtDesc(sid, beforeCreatedAt, pageable);
+            boolean hasMore = docs.size() > size;
+            List<ChatHistoryEntryDocument> pageDocs = hasMore ? docs.subList(0, size) : docs;
+            List<ChatHistoryEntry> entries = new ArrayList<>();
+            for (ChatHistoryEntryDocument doc : pageDocs) {
+                entries.add(toEntry(doc));
+            }
+            entries.sort((a, b) -> {
+                Instant ia = a.getCreatedAt();
+                Instant ib = b.getCreatedAt();
+                if (ia == null && ib == null) {
+                    return String.valueOf(a.getId()).compareTo(String.valueOf(b.getId()));
+                }
+                if (ia == null) {
+                    return -1;
+                }
+                if (ib == null) {
+                    return 1;
+                }
+                int cmp = ia.compareTo(ib);
+                if (cmp != 0) {
+                    return cmp;
+                }
+                return String.valueOf(a.getId()).compareTo(String.valueOf(b.getId()));
+            });
+
+            Instant nextBefore = entries.isEmpty() ? null : entries.get(0).getCreatedAt();
+            return new ChatHistoryPageResponse(sid, entries, hasMore, nextBefore);
+        } catch (DataAccessException e) {
+            List<ChatHistoryEntry> local = localFallback.get(sid);
+            List<ChatHistoryEntry> safe = local == null ? Collections.emptyList() : new ArrayList<>(local);
+            safe.sort((a, b) -> {
+                Instant ia = a.getCreatedAt();
+                Instant ib = b.getCreatedAt();
+                if (ia == null && ib == null) {
+                    return String.valueOf(b.getId()).compareTo(String.valueOf(a.getId()));
+                }
+                if (ia == null) {
+                    return 1;
+                }
+                if (ib == null) {
+                    return -1;
+                }
+                int cmp = ib.compareTo(ia);
+                if (cmp != 0) {
+                    return cmp;
+                }
+                return String.valueOf(b.getId()).compareTo(String.valueOf(a.getId()));
+            });
+            List<ChatHistoryEntry> filtered = new ArrayList<>();
+            for (ChatHistoryEntry entry : safe) {
+                if (beforeCreatedAt == null) {
+                    filtered.add(entry);
+                    continue;
+                }
+                Instant createdAt = entry.getCreatedAt();
+                if (createdAt != null && createdAt.isBefore(beforeCreatedAt)) {
+                    filtered.add(entry);
+                }
+            }
+            boolean hasMore = filtered.size() > size;
+            List<ChatHistoryEntry> page = hasMore ? filtered.subList(0, size) : filtered;
+            page.sort((a, b) -> {
+                Instant ia = a.getCreatedAt();
+                Instant ib = b.getCreatedAt();
+                if (ia == null && ib == null) {
+                    return String.valueOf(a.getId()).compareTo(String.valueOf(b.getId()));
+                }
+                if (ia == null) {
+                    return -1;
+                }
+                if (ib == null) {
+                    return 1;
+                }
+                int cmp = ia.compareTo(ib);
+                if (cmp != 0) {
+                    return cmp;
+                }
+                return String.valueOf(a.getId()).compareTo(String.valueOf(b.getId()));
+            });
+            Instant nextBefore = page.isEmpty() ? null : page.get(0).getCreatedAt();
+            return new ChatHistoryPageResponse(sid, page, hasMore, nextBefore);
+        }
+    }
+
+    /**
      * 追加前端上传的历史快照
      *
      * 用于页面刷新/重连等场景将客户端已展示的对话内容回写到服务端存储。
@@ -111,12 +234,18 @@ public class ChatHistoryService {
      * @param req 客户端历史追加请求
      */
     public void appendClientSnapshot(ChatHistoryAppendRequest req) {
+        appendClientSnapshot(req, null);
+    }
+
+    public void appendClientSnapshot(ChatHistoryAppendRequest req, String userId) {
         if (req == null) {
             return;
         }
+        String clientEntryId = req.getClientEntryId() != null ? req.getClientEntryId().trim() : "";
         ChatHistoryEntry entry = new ChatHistoryEntry();
-        entry.setId(UUID.randomUUID().toString());
+        entry.setId(!clientEntryId.isBlank() ? clientEntryId : UUID.randomUUID().toString());
         entry.setSessionId(req.getSessionId());
+        entry.setUserId(userId != null && !userId.trim().isBlank() ? userId.trim() : null);
         entry.setRole(req.getRole());
         entry.setKind(req.getKind());
         entry.setText(req.getText());
@@ -144,6 +273,9 @@ public class ChatHistoryService {
         String userIdStr = userId != null ? String.valueOf(userId) : null;
 
         if (userText != null && !userText.isBlank()) {
+            if (chatSessionService != null && userIdStr != null && !userIdStr.isBlank()) {
+                chatSessionService.autoTitleIfDefault(userIdStr, sessionId, userText);
+            }
             ChatHistoryEntry userEntry = new ChatHistoryEntry();
             userEntry.setId(UUID.randomUUID().toString());
             userEntry.setSessionId(sessionId);
@@ -208,6 +340,10 @@ public class ChatHistoryService {
         ChatHistoryEntryDocument doc = toDoc(entry);
         try {
             repository.save(doc);
+            String userId = entry.getUserId() != null ? entry.getUserId().trim() : "";
+            if (!userId.isBlank() && chatSessionService != null) {
+                chatSessionService.touch(userId, entry.getSessionId(), entry.getCreatedAt());
+            }
         } catch (DataAccessException e) {
             localFallback.compute(entry.getSessionId(), (k, v) -> {
                 List<ChatHistoryEntry> list = v == null ? new ArrayList<>() : new ArrayList<>(v);

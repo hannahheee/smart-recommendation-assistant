@@ -1,6 +1,7 @@
 package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.domain.ChatHistoryAppendRequest;
+import cn.net.susan.sra.domain.ChatHistoryPageResponse;
 import cn.net.susan.sra.domain.ChatHistoryEntry;
 import cn.net.susan.sra.domain.ChatHistoryResponse;
 import cn.net.susan.sra.service.ChatHistoryService;
@@ -59,8 +60,40 @@ class ChatHistoryControllerTest {
     }
 
     @Test
+    void should_get_history_page() throws Exception {
+        ChatHistoryEntry e = new ChatHistoryEntry();
+        e.setId("e-1");
+        e.setSessionId("sid-123");
+        e.setRole("ai");
+        e.setKind("text");
+        e.setText("你好");
+        e.setCreatedAt(Instant.parse("2026-03-17T00:00:00Z"));
+
+        Instant cursor = Instant.parse("2026-03-18T00:00:00Z");
+        Mockito.when(chatHistoryService.getHistoryPage("sid-123", 20, cursor))
+                .thenReturn(new ChatHistoryPageResponse(
+                        "sid-123",
+                        List.of(e),
+                        true,
+                        Instant.parse("2026-03-17T00:00:00Z")));
+
+        mockMvc.perform(get("/api/assistant/history/page")
+                        .header("X-User-Id", "1")
+                        .param("sessionId", "sid-123")
+                        .param("limit", "20")
+                        .param("beforeCreatedAt", "2026-03-18T00:00:00Z"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.sessionId").value("sid-123"))
+                .andExpect(jsonPath("$.data.entries").isArray())
+                .andExpect(jsonPath("$.data.entries[0].id").value("e-1"))
+                .andExpect(jsonPath("$.data.hasMore").value(true));
+    }
+
+    @Test
     void should_append_snapshot() throws Exception {
         ChatHistoryAppendRequest req = new ChatHistoryAppendRequest();
+        req.setClientEntryId("client-1");
         req.setSessionId("sid-123");
         req.setRole("ai");
         req.setKind("cart");
@@ -74,5 +107,6 @@ class ChatHistoryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.stored").value(true));
+        Mockito.verify(chatHistoryService).appendClientSnapshot(Mockito.any(ChatHistoryAppendRequest.class), Mockito.eq("1"));
     }
 }
