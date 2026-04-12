@@ -26,7 +26,6 @@ body {
 }
 
 body:not(.auth-body) {
-    min-width: 1200px;
     overflow-x: auto;
     overflow-y: hidden;
 }

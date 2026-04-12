@@ -26,6 +26,145 @@
             user-select: none;
             white-space: nowrap;
         }
+
+        .chat-session-btn {
+            display: inline-flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.45rem 0.65rem;
+            border-radius: 999px;
+            border: 1px solid var(--border-color);
+            background: #fff;
+            color: var(--text-primary);
+            cursor: pointer;
+            font-size: 0.85rem;
+            user-select: none;
+        }
+
+        .chat-session-btn:hover {
+            border-color: rgba(79, 70, 229, 0.35);
+            box-shadow: 0 0 0 3px rgba(79, 70, 229, 0.08);
+        }
+
+        .chat-session-panel {
+            position: fixed;
+            top: 86px;
+            right: 22px;
+            width: min(420px, calc(100vw - 24px));
+            max-height: min(520px, calc(100vh - 120px));
+            background: #fff;
+            border: 1px solid rgba(148, 163, 184, 0.45);
+            border-radius: 1rem;
+            box-shadow: 0 18px 40px rgba(15, 23, 42, 0.15);
+            display: none;
+            overflow: hidden;
+            z-index: 1500;
+        }
+
+        .chat-session-panel-header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.85rem 1rem;
+            border-bottom: 1px solid var(--border-color);
+            background: rgba(255, 255, 255, 0.95);
+            backdrop-filter: blur(10px);
+        }
+
+        .chat-session-panel-header-title {
+            display: flex;
+            flex-direction: column;
+            gap: 0.15rem;
+            min-width: 0;
+        }
+
+        .chat-session-panel-header-title h5 {
+            font-size: 0.95rem;
+            margin: 0;
+        }
+
+        .chat-session-panel-header-title p {
+            margin: 0;
+            font-size: 0.78rem;
+            color: var(--text-secondary);
+        }
+
+        .chat-session-panel-body {
+            padding: 0.85rem 1rem;
+            overflow: auto;
+            max-height: calc(520px - 56px);
+        }
+
+        .chat-session-item {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            padding: 0.7rem 0.75rem;
+            border-radius: 0.9rem;
+            cursor: pointer;
+            border: 1px solid transparent;
+        }
+
+        .chat-session-item:hover {
+            background: #F8FAFC;
+            border-color: rgba(148, 163, 184, 0.35);
+        }
+
+        .chat-session-item.active {
+            background: rgba(79, 70, 229, 0.08);
+            border-color: rgba(79, 70, 229, 0.25);
+        }
+
+        .chat-session-item-title {
+            font-size: 0.9rem;
+            font-weight: 600;
+            color: var(--text-primary);
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        .chat-session-item-meta {
+            font-size: 0.75rem;
+            color: var(--text-secondary);
+            margin-top: 0.15rem;
+        }
+
+        .chat-session-item-actions {
+            margin-left: auto;
+            display: flex;
+            gap: 0.5rem;
+            align-items: center;
+        }
+
+        .chat-session-action-btn {
+            border: none;
+            background: transparent;
+            color: var(--text-secondary);
+            cursor: pointer;
+            padding: 0.25rem 0.35rem;
+            border-radius: 0.6rem;
+        }
+
+        .chat-session-action-btn:hover {
+            background: rgba(15, 23, 42, 0.06);
+            color: var(--text-primary);
+        }
+
+        .chat-history-load-more {
+            width: 100%;
+            border: 1px dashed rgba(148, 163, 184, 0.6);
+            background: rgba(255, 255, 255, 0.9);
+            padding: 0.6rem 0.85rem;
+            border-radius: 0.9rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+        }
+
+        .chat-history-load-more:hover {
+            border-color: rgba(79, 70, 229, 0.35);
+            color: var(--text-primary);
+        }
     </style>
     <title>码上优选 - AI 导购对话</title>
     <link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css" rel="stylesheet">
@@ -123,9 +262,29 @@
                         <p style="font-size: 0.75rem; color: #10B981;"><i class="fa-solid fa-circle" style="font-size: 8px;"></i> 在线</p>
                     </div>
                 </div>
-                <button style="background: none; border: none; color: var(--text-secondary); cursor: pointer;">
-                    <i class="fa-solid fa-ellipsis-vertical"></i>
-                </button>
+                <div style="display: flex; align-items: center; gap: 0.5rem;">
+                    <button id="chatSessionButton" class="chat-session-btn" type="button">
+                        <i class="fa-solid fa-layer-group"></i>
+                        <span id="chatSessionTitle" style="max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">会话</span>
+                        <i class="fa-solid fa-chevron-down" style="font-size: 0.75rem; color: var(--text-secondary);"></i>
+                    </button>
+                </div>
+            </div>
+
+            <div id="chatSessionPanel" class="chat-session-panel" role="dialog" aria-label="会话列表">
+                <div class="chat-session-panel-header">
+                    <div class="chat-session-panel-header-title">
+                        <h5>会话</h5>
+                        <p id="chatSessionPanelSubtitle">—</p>
+                    </div>
+                    <button id="chatSessionNewButton" class="chat-session-btn" type="button" style="padding: 0.4rem 0.75rem;">
+                        <i class="fa-solid fa-plus"></i>
+                        新建
+                    </button>
+                </div>
+                <div class="chat-session-panel-body">
+                    <div id="chatSessionList"></div>
+                </div>
             </div>
 
             <div class="chat-messages" id="chat-messages">
@@ -152,7 +311,7 @@
                 </div>
                 <div class="suggestion-chips" id="suggestion-chips">
                     <span style="font-size: 0.75rem; color: var(--text-secondary); white-space: nowrap;">猜你想问：</span>
-                    <button onclick="fillInput('性价比高的降噪耳机')">性价比高的降噪耳机</button>
+                    <button onclick="fillInput('性价比高的笔记本电脑')">性价比高的笔记本电脑</button>
                     <button onclick="fillInput('适合新手的机械键盘')">适合新手的机械键盘</button>
                     <button onclick="fillInput('300元以内的护肤礼盒')">300元以内的护肤礼盒</button>
                 </div>
@@ -170,14 +329,90 @@
     let currentUserId = null;
     let currentChatUserAvatarUrl = defaultAvatarUrl;
     const chatHistoryStorageKey = "SRA_CHAT_HISTORY_V1";
+    const chatHistoryStorageKeyV2Prefix = "SRA_CHAT_HISTORY_SESSION_V2_";
     const chatSessionStorageKey = "SRA_CHAT_SESSION_ID_V1";
-    const chatHistoryMaxSize = 200;
+    const chatSessionListStorageKey = "SRA_CHAT_SESSION_LIST_V1";
+    const chatHistoryMaxSize = 500;
+    const chatHistoryPageSize = 50;
     let chatHistory = [];
+    let chatHistoryHasMore = false;
+    let chatHistoryNextBeforeCreatedAt = null;
+    let chatHistoryLoadingMore = false;
     let chatCartItems = [];
     let chatCartSelectedKeys = new Set();
     let chatCartSelectionSaveTimer = null;
     let chatLastProducts = [];
     let chatPendingOrderConfirm = null;
+
+    function generateChatEntryId() {
+        try {
+            if (window.crypto && typeof window.crypto.randomUUID === "function") {
+                return window.crypto.randomUUID();
+            }
+        } catch (e) {
+        }
+        return "c_" + Date.now() + "_" + Math.random().toString(16).slice(2);
+    }
+
+    function stableJsonStringify(value) {
+        const t = typeof value;
+        if (value == null || t === "number" || t === "boolean") {
+            return JSON.stringify(value);
+        }
+        if (t === "string") {
+            return JSON.stringify(value);
+        }
+        if (Array.isArray(value)) {
+            return "[" + value.map(stableJsonStringify).join(",") + "]";
+        }
+        if (t === "object") {
+            const keys = Object.keys(value).sort();
+            return "{" + keys.map(k => JSON.stringify(k) + ":" + stableJsonStringify(value[k])).join(",") + "}";
+        }
+        return JSON.stringify(String(value));
+    }
+
+    function buildHistorySignature(entry) {
+        if (!entry || typeof entry !== "object") {
+            return "";
+        }
+        const role = entry.role != null ? String(entry.role).trim() : "";
+        const kind = entry.kind != null ? String(entry.kind).trim() : "";
+        const text = entry.text != null ? String(entry.text).trim() : "";
+        const payload = entry.payload && typeof entry.payload === "object" ? entry.payload : null;
+        const payloadStr = payload ? stableJsonStringify(payload) : "";
+        return role + "|" + kind + "|" + text + "|" + payloadStr;
+    }
+
+    function normalizeChatHistoryEntry(entry) {
+        if (!entry || typeof entry !== "object") {
+            return null;
+        }
+        if (!entry.id) {
+            entry.id = generateChatEntryId();
+        }
+        if (!entry.createdAt) {
+            entry.createdAt = new Date().toISOString();
+        }
+        if (entry.serverRecorded === true) {
+            entry.syncedToServer = true;
+        }
+        if (entry.syncedToServer == null) {
+            entry.syncedToServer = false;
+        }
+        return entry;
+    }
+
+    function resolveAppendToServerFlag(options) {
+        const opt = options && typeof options === "object" ? options : {};
+        if (typeof opt.appendToServer === "boolean") {
+            return opt.appendToServer;
+        }
+        if (opt.serverRecorded === true) {
+            return false;
+        }
+        return true;
+    }
 
     function buildGatewayUrl(path) {
         const p = path.startsWith("/") ? path : ("/" + path);
@@ -283,42 +518,107 @@
         });
     }
 
-    function loadChatHistoryFromStorage() {
+    function getChatHistoryStorageKeyForSession(sessionId) {
+        const sid = sessionId != null ? String(sessionId).trim() : "";
+        if (!sid) {
+            return null;
+        }
+        return chatHistoryStorageKeyV2Prefix + sid;
+    }
+
+    function loadChatHistoryFromStorage(sessionId) {
         try {
-            const raw = localStorage.getItem(chatHistoryStorageKey);
+            const v2Key = getChatHistoryStorageKeyForSession(sessionId);
+            const raw = v2Key ? localStorage.getItem(v2Key) : null;
             if (!raw) {
-                return [];
+                const fallbackSid = sessionId != null ? String(sessionId).trim() : "";
+                const legacySid = (() => {
+                    try {
+                        return localStorage.getItem(chatSessionStorageKey) || "";
+                    } catch (e) {
+                        return "";
+                    }
+                })();
+                const legacyRaw = fallbackSid && legacySid === fallbackSid ? localStorage.getItem(chatHistoryStorageKey) : null;
+                if (!legacyRaw) {
+                    return [];
+                }
+                const parsedLegacy = JSON.parse(legacyRaw);
+                if (!Array.isArray(parsedLegacy)) {
+                    return [];
+                }
+                const normalizedLegacy = parsedLegacy.map(normalizeChatHistoryEntry).filter(Boolean);
+                if (v2Key) {
+                    localStorage.setItem(v2Key, JSON.stringify(normalizedLegacy));
+                    localStorage.removeItem(chatHistoryStorageKey);
+                }
+                return normalizedLegacy;
             }
             const parsed = JSON.parse(raw);
             if (!Array.isArray(parsed)) {
                 return [];
             }
-            return parsed.filter(Boolean);
+            return parsed.map(normalizeChatHistoryEntry).filter(Boolean);
         } catch (e) {
             return [];
         }
     }
 
+    function compactChatHistoryForStorage(list) {
+        const entries = Array.isArray(list) ? list.map(normalizeChatHistoryEntry).filter(Boolean) : [];
+        if (entries.length <= chatHistoryMaxSize) {
+            return entries;
+        }
+        const mustKeep = entries.filter(e => e && e.syncedToServer === false);
+        const tail = entries.slice(-chatHistoryMaxSize);
+        const merged = [];
+        const seen = new Set();
+        mustKeep.concat(tail).forEach(e => {
+            const id = e && e.id ? String(e.id) : "";
+            if (!id || seen.has(id)) {
+                return;
+            }
+            seen.add(id);
+            merged.push(e);
+        });
+        merged.sort((a, b) => {
+            const ta = a && a.createdAt ? new Date(a.createdAt).getTime() : 0;
+            const tb = b && b.createdAt ? new Date(b.createdAt).getTime() : 0;
+            if (ta !== tb) {
+                return ta - tb;
+            }
+            return String(a.id || "").localeCompare(String(b.id || ""));
+        });
+        return merged;
+    }
+
     function saveChatHistoryToStorage() {
         try {
-            localStorage.setItem(chatHistoryStorageKey, JSON.stringify(chatHistory.slice(-chatHistoryMaxSize)));
+            const key = getChatHistoryStorageKeyForSession(chatSessionId);
+            if (!key) {
+                return;
+            }
+            localStorage.setItem(key, JSON.stringify(compactChatHistoryForStorage(chatHistory)));
         } catch (e) {
         }
     }
 
     function pushChatHistory(entry) {
-        if (!entry) {
+        const normalized = normalizeChatHistoryEntry(entry);
+        if (!normalized) {
             return;
         }
-        if (!entry.createdAt) {
-            entry.createdAt = new Date().toISOString();
+        const canSync = chatSessionId != null && String(chatSessionId || "").trim() !== "";
+        const wantAppend = normalized.appendToServer === true;
+        if (canSync && wantAppend) {
+            normalized.syncedToServer = false;
         }
-        chatHistory.push(entry);
+        chatHistory.push(normalized);
         if (chatHistory.length > chatHistoryMaxSize) {
-            chatHistory = chatHistory.slice(-chatHistoryMaxSize);
+            chatHistory = compactChatHistoryForStorage(chatHistory);
         }
         saveChatHistoryToStorage();
-        queueChatHistoryAppend(entry);
+        queueChatHistoryAppend(normalized);
     }
 
     let chatHistoryAppendQueue = [];
@@ -368,7 +668,8 @@
         }
         const text = entry.text != null ? String(entry.text) : null;
         const createdAt = entry.createdAt ? String(entry.createdAt) : new Date().toISOString();
-        return { sessionId: sid, role, kind, text, payload, createdAt };
+        const clientEntryId = entry.id != null ? String(entry.id) : "";
+        return { clientEntryId, sessionId: sid, role, kind, text, payload, createdAt };
     }
 
     function queueChatHistoryAppend(entry) {
@@ -395,6 +696,37 @@
         }, 250);
     }
 
+    let chatHistoryAppendRetryTimer = null;
+
+    function markChatHistoryEntrySynced(clientEntryId) {
+        const id = String(clientEntryId || "").trim();
+        if (!id) {
+            return;
+        }
+        let updated = false;
+        chatHistory.forEach(e => {
+            if (e && String(e.id || "") === id) {
+                if (e.syncedToServer !== true) {
+                    e.syncedToServer = true;
+                    updated = true;
+                }
+            }
+        });
+        if (updated) {
+            saveChatHistoryToStorage();
+        }
+    }
+
+    function scheduleRetryFlushChatHistoryAppendQueue() {
+        if (chatHistoryAppendRetryTimer) {
+            return;
+        }
+        chatHistoryAppendRetryTimer = setTimeout(() => {
+            chatHistoryAppendRetryTimer = null;
+            scheduleFlushChatHistoryAppendQueue();
+        }, 2000);
+    }
+
     async function flushChatHistoryAppendQueue() {
         if (chatSessionId && chatHistoryAppendPendingEntries.length) {
             const pending = chatHistoryAppendPendingEntries.slice(0);
@@ -412,10 +744,8 @@
         if (!chatSessionId) {
             return;
         }
-        const batch = chatHistoryAppendQueue.slice(0);
-        chatHistoryAppendQueue = [];
-        for (let i = 0; i < batch.length; i += 1) {
-            const req = batch[i];
+        while (chatHistoryAppendQueue.length) {
+            const req = chatHistoryAppendQueue[0];
             try {
                 const resp = await fetch("/api/assistant/history/append", {
                     method: "POST",
@@ -426,8 +756,21 @@
                     credentials: "include",
                     body: JSON.stringify(req)
                 });
-                await readJsonOrEmpty(resp);
+                const result = await readJsonOrEmpty(resp);
+                if (!resp.ok) {
+                    chatHistoryAppendQueue[0] = req;
+                    scheduleRetryFlushChatHistoryAppendQueue();
+                    return;
+                }
+                if (result && result.json && ensureAuthOrRedirect(result.json)) {
+                    return;
+                }
+                chatHistoryAppendQueue.shift();
+                markChatHistoryEntrySynced(req.clientEntryId);
             } catch (e) {
+                chatHistoryAppendQueue[0] = req;
+                scheduleRetryFlushChatHistoryAppendQueue();
+                return;
             }
         }
     }
@@ -464,12 +807,149 @@
         }
     }
 
-    function replayChatHistoryEntries(entries) {
+    async function fetchChatHistoryPageFromServer(sessionId, options) {
+        const sid = String(sessionId || "").trim();
+        if (!sid) {
+            return null;
+        }
+        const opt = options && typeof options === "object" ? options : {};
+        const limit = typeof opt.limit === "number" && opt.limit > 0 ? Math.floor(opt.limit) : chatHistoryPageSize;
+        const beforeCreatedAt = opt.beforeCreatedAt != null ? String(opt.beforeCreatedAt || "").trim() : "";
+        const params = new URLSearchParams();
+        params.set("sessionId", sid);
+        params.set("limit", String(limit));
+        if (beforeCreatedAt) {
+            params.set("beforeCreatedAt", beforeCreatedAt);
+        }
+        try {
+            const resp = await fetch("/api/assistant/history/page?" + params.toString(), {
+                method: "GET",
+                headers: {
+                    ...buildUserHeaders(currentUserId)
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                return null;
+            }
+            if (empty) {
+                return { sessionId: sid, entries: [], hasMore: false, nextBeforeCreatedAt: null };
+            }
+            if (json && ensureAuthOrRedirect(json)) {
+                return null;
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return null;
+            }
+            return unwrapData(json);
+        } catch (e) {
+            return null;
+        }
+    }
+
+    function replayChatHistoryEntries(entries, options) {
         const list = Array.isArray(entries) ? entries.filter(Boolean) : [];
         const container = document.getElementById("chat-messages");
         if (!container) {
             return;
         }
+        const opt = options && typeof options === "object" ? options : {};
+        const renderers = {
+            text: entry => {
+                const role = entry && entry.role ? String(entry.role) : "";
+                if (role !== "ai" && role !== "user") {
+                    return;
+                }
+                const text = entry && entry.text != null ? String(entry.text) : "";
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                addMessage(text, role, { persist: false, createdAt });
+            },
+            products: entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const products = payload.products && Array.isArray(payload.products) ? payload.products : (Array.isArray(entry.products) ? entry.products : []);
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                renderProductsInChat(products, { persist: false, createdAt });
+            },
+            cart: entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const cart = payload.cart || entry.cart || null;
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                if (cart) {
+                    renderCartInChat(cart, { persist: false, forceNew: true, createdAt });
+                }
+            },
+            "order-list": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const orders = payload.orders && Array.isArray(payload.orders) ? payload.orders : [];
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                const wrap = createOrReuseAiMessageByKind("order-list", { createdAt });
+                if (wrap && wrap.content) {
+                    renderOrderListMessageContent(wrap.content, orders);
+                }
+            },
+            "order-confirm": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const selectedItems = payload.selectedItems && Array.isArray(payload.selectedItems) ? payload.selectedItems : [];
+                const submitPayload = payload.submitPayload || null;
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                renderOrderConfirmationInChat(selectedItems, { persist: false, skipConfirmRequest: true, submitPayload, createdAt });
+            },
+            "order-detail": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const order = payload.order || null;
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                const wrap = createOrReuseAiMessageByKind("order-detail", { createdAt });
+                if (wrap && wrap.content) {
+                    renderOrderDetailMessageContent(wrap.content, order, { persist: false, createdAt });
+                }
+            },
+            "order-review": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
+                const detailPayload = payload.detailPayload && typeof payload.detailPayload === "object" ? payload.detailPayload : null;
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                if (orderCode) {
+                    renderOrderReviewComposerInChat(orderCode, detailPayload, { persist: false, createdAt });
+                }
+            },
+            "order-review-view": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
+                const comments = Array.isArray(payload.comments) ? payload.comments : [];
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                if (orderCode) {
+                    renderOrderReviewViewInChat(orderCode, comments, { persist: false, createdAt });
+                }
+            },
+            "order-after-sale": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                if (orderCode) {
+                    renderOrderAfterSalePanelInChat(orderCode, {
+                        persist: false,
+                        createdAt,
+                        defaultType: payload.defaultType,
+                        defaultReason: payload.defaultReason
+                    });
+                }
+            },
+            "order-after-sale-detail": entry => {
+                const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
+                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
+                const record = payload.record && typeof payload.record === "object" ? payload.record : null;
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                if (orderCode && record) {
+                    renderChatAfterSaleDetailStandalone(orderCode, record, { persist: false, createdAt });
+                }
+            },
+            "order-submitted": entry => {
+                const text = entry && entry.text != null ? String(entry.text) : "";
+                const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
+                addMessage(text || "下单成功。", "ai", { persist: false, createdAt });
+            }
+        };
         list.forEach(entry => {
             const kind = entry && entry.kind ? String(entry.kind) : "";
             if (kind !== "order-after-sale-detail") {
@@ -490,91 +970,15 @@
             }
         });
         list.forEach(entry => {
-            const role = entry && entry.role ? String(entry.role) : "";
             const kind = entry && entry.kind ? String(entry.kind) : "";
-            const text = entry && entry.text != null ? String(entry.text) : "";
-            const payload = entry && entry.payload && typeof entry.payload === "object" ? entry.payload : {};
-            const createdAt = entry && entry.createdAt ? String(entry.createdAt) : "";
-            if (kind === "text" && (role === "ai" || role === "user")) {
-                addMessage(text, role, { persist: false, createdAt });
-                return;
-            }
-            if (kind === "products") {
-                const products = payload.products && Array.isArray(payload.products) ? payload.products : (Array.isArray(entry.products) ? entry.products : []);
-                renderProductsInChat(products, { persist: false, createdAt });
-                return;
-            }
-            if (kind === "cart") {
-                const cart = payload.cart || entry.cart || null;
-                if (cart) {
-                    renderCartInChat(cart, { persist: false, forceNew: true, createdAt });
-                }
-                return;
-            }
-            if (kind === "order-list") {
-                const orders = payload.orders && Array.isArray(payload.orders) ? payload.orders : [];
-                const wrap = createOrReuseAiMessageByKind("order-list", { createdAt });
-                if (wrap && wrap.content) {
-                    renderOrderListMessageContent(wrap.content, orders);
-                }
-                return;
-            }
-            if (kind === "order-confirm") {
-                const selectedItems = payload.selectedItems && Array.isArray(payload.selectedItems) ? payload.selectedItems : [];
-                const submitPayload = payload.submitPayload || null;
-                renderOrderConfirmationInChat(selectedItems, { persist: false, skipConfirmRequest: true, submitPayload, createdAt });
-                return;
-            }
-            if (kind === "order-detail") {
-                const order = payload.order || null;
-                const wrap = createOrReuseAiMessageByKind("order-detail", { createdAt });
-                if (wrap && wrap.content) {
-                    renderOrderDetailMessageContent(wrap.content, order, { persist: false, createdAt });
-                }
-                return;
-            }
-            if (kind === "order-review") {
-                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
-                const detailPayload = payload.detailPayload && typeof payload.detailPayload === "object" ? payload.detailPayload : null;
-                if (orderCode) {
-                    renderOrderReviewComposerInChat(orderCode, detailPayload, { persist: false, createdAt });
-                }
-                return;
-            }
-            if (kind === "order-review-view") {
-                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
-                const comments = Array.isArray(payload.comments) ? payload.comments : [];
-                if (orderCode) {
-                    renderOrderReviewViewInChat(orderCode, comments, { persist: false, createdAt });
-                }
-                return;
-            }
-            if (kind === "order-after-sale") {
-                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
-                if (orderCode) {
-                    renderOrderAfterSalePanelInChat(orderCode, {
-                        persist: false,
-                        createdAt,
-                        defaultType: payload.defaultType,
-                        defaultReason: payload.defaultReason
-                    });
-                }
-                return;
-            }
-            if (kind === "order-after-sale-detail") {
-                const orderCode = payload.orderCode != null ? String(payload.orderCode || "").trim() : "";
-                const record = payload.record && typeof payload.record === "object" ? payload.record : null;
-                if (orderCode && record) {
-                    renderChatAfterSaleDetailStandalone(orderCode, record, { persist: false, createdAt });
-                }
-                return;
-            }
-            if (kind === "order-submitted") {
-                addMessage(text || "下单成功。", "ai", { persist: false, createdAt });
-                return;
+            const renderer = renderers[kind];
+            if (typeof renderer === "function") {
+                renderer(entry);
             }
         });
-        container.scrollTop = container.scrollHeight;
+        if (opt.scrollToBottom !== false) {
+            container.scrollTop = container.scrollHeight;
+        }
     }
 
     async function restoreChatFromHistory() {
@@ -583,17 +987,34 @@
             return;
         }
         container.innerHTML = "";
+        const localHistory = loadChatHistoryFromStorage(chatSessionId);
         let restored = false;
         if (chatSessionId) {
             const serverHistory = await fetchChatHistoryFromServer(chatSessionId);
-            if (serverHistory && Array.isArray(serverHistory.entries) && serverHistory.entries.length) {
-                chatHistory = serverHistory.entries.slice();
-                replayChatHistoryEntries(serverHistory.entries);
-                restored = true;
+            if (serverHistory && Array.isArray(serverHistory.entries)) {
+                const serverEntries = serverHistory.entries.map(normalizeChatHistoryEntry).filter(Boolean);
+                const localEntries = Array.isArray(localHistory) ? localHistory.map(normalizeChatHistoryEntry).filter(Boolean) : [];
+                const serverIds = new Set(serverEntries.map(e => String(e && e.id ? e.id : "")).filter(Boolean));
+                const pending = localEntries.filter(e => e && e.appendToServer === true && e.syncedToServer !== true && !serverIds.has(String(e.id || "")));
+                const merged = serverEntries.concat(pending).filter(Boolean);
+                merged.sort((a, b) => {
+                    const ta = a && a.createdAt ? new Date(a.createdAt).getTime() : 0;
+                    const tb = b && b.createdAt ? new Date(b.createdAt).getTime() : 0;
+                    if (ta !== tb) {
+                        return ta - tb;
+                    }
+                    return String(a.id || "").localeCompare(String(b.id || ""));
+                });
+                chatHistory = merged;
+                if (merged.length) {
+                    replayChatHistoryEntries(merged);
+                    restored = true;
+                }
+                pending.forEach(e => queueChatHistoryAppend(e));
             }
         }
         if (!restored) {
-            chatHistory = loadChatHistoryFromStorage();
+            chatHistory = localHistory;
             if (chatHistory.length) {
                 replayChatHistoryEntries(chatHistory);
                 restored = true;
@@ -1337,7 +1758,7 @@
         const displayText = meta && meta.displayText != null ? String(meta.displayText) : normalized;
         const outgoingText = meta && meta.outgoingText != null ? String(meta.outgoingText) : normalized;
         if (!(meta && meta.skipAddUser === true)) {
-            addMessage(displayText, "user");
+            addMessage(displayText, "user", { serverRecorded: true });
         }
         addTypingIndicator();
         try {
@@ -1350,6 +1771,7 @@
                     removeTypingIndicator();
                     return;
                 }
+                maybeUpdateCurrentSessionTitleFromUserText(sid, displayText);
                 resp = await fetch("/api/assistant/chat", {
                     method: "POST",
                     headers: {
@@ -1389,17 +1811,17 @@
             const suppressAnswerOnSuccess = !!(meta && meta.suppressAiAnswerOnSuccess);
             const shouldSuppressAnswer = suppressAnswerOnSuccess && /下单成功|已为你下单成功|订单号/.test(String(answer || ""));
             if (!shouldSuppressAnswer) {
-                addMessage(answer, "ai");
+                addMessage(answer, "ai", { serverRecorded: true });
             }
             if (json.data && Array.isArray(json.data.suggestions)) {
                 renderSuggestions(json.data.suggestions);
             }
             if (prods.length > 0) {
-                renderProductsInChat(prods);
+                renderProductsInChat(prods, { serverRecorded: true });
             }
             const suppressCart = !!(meta && meta.suppressCart);
             if (!suppressCart && json.data && json.data.cart) {
-                renderCartInChat(json.data.cart);
+                renderCartInChat(json.data.cart, { serverRecorded: true });
             }
             if (meta && meta.afterSubmitOrder) {
                 renderOrdersInChatByUserId(currentUserId).catch(() => {});
@@ -1446,6 +1868,441 @@
         return null;
     }
 
+    let chatSessionPanelOpen = false;
+    let chatSessionListCache = [];
+
+    function deriveChatSessionTitleFromUserText(text) {
+        const s = String(text || "").replaceAll(/\s+/g, " ").trim();
+        if (!s) {
+            return "";
+        }
+        const maxLen = 30;
+        if (s.length <= maxLen) {
+            return s;
+        }
+        return s.substring(0, maxLen);
+    }
+
+    function isDefaultChatSessionTitle(title) {
+        const t = String(title || "").trim();
+        if (!t) {
+            return true;
+        }
+        if (t === "会话") {
+            return true;
+        }
+        return t.startsWith("新会话");
+    }
+
+    function maybeUpdateCurrentSessionTitleFromUserText(sessionId, text) {
+        const sid = String(sessionId || "").trim();
+        if (!sid) {
+            return false;
+        }
+        const derived = deriveChatSessionTitleFromUserText(text);
+        if (!derived) {
+            return false;
+        }
+        const list = Array.isArray(chatSessionListCache) ? chatSessionListCache : [];
+        const idx = list.findIndex(x => x && String(x.sessionId || "").trim() === sid);
+        if (idx >= 0) {
+            const item = list[idx];
+            if (!isDefaultChatSessionTitle(item && item.title)) {
+                return false;
+            }
+            item.title = derived;
+            item.updatedAt = new Date().toISOString();
+            item.lastMessageAt = item.updatedAt;
+        } else {
+            list.unshift({
+                sessionId: sid,
+                title: derived,
+                createdAt: new Date().toISOString(),
+                updatedAt: new Date().toISOString(),
+                lastMessageAt: new Date().toISOString()
+            });
+            chatSessionListCache = list;
+        }
+        saveChatSessionListToStorage(chatSessionListCache);
+        updateChatSessionTitleFromCache();
+        if (chatSessionPanelOpen) {
+            renderChatSessionList(chatSessionListCache);
+        }
+        return true;
+    }
+
+    function loadChatSessionListFromStorage() {
+        try {
+            const raw = localStorage.getItem(chatSessionListStorageKey);
+            if (!raw) {
+                return [];
+            }
+            const parsed = JSON.parse(raw);
+            return Array.isArray(parsed) ? parsed : [];
+        } catch (e) {
+            return [];
+        }
+    }
+
+    function saveChatSessionListToStorage(list) {
+        try {
+            localStorage.setItem(chatSessionListStorageKey, JSON.stringify(Array.isArray(list) ? list : []));
+        } catch (e) {
+        }
+    }
+
+    function normalizeChatSessionInfo(item) {
+        const base = item && typeof item === "object" ? item : {};
+        const sessionId = String(base.sessionId || base.id || "").trim();
+        if (!sessionId) {
+            return null;
+        }
+        const title = String(base.title || "").trim();
+        const createdAt = base.createdAt ? String(base.createdAt) : "";
+        const updatedAt = base.updatedAt ? String(base.updatedAt) : "";
+        const lastMessageAt = base.lastMessageAt ? String(base.lastMessageAt) : "";
+        return { sessionId, title, createdAt, updatedAt, lastMessageAt };
+    }
+
+    function formatChatSessionTime(iso) {
+        const s = String(iso || "").trim();
+        if (!s) {
+            return "";
+        }
+        const t = new Date(s).getTime();
+        if (!t) {
+            return "";
+        }
+        const d = new Date(t);
+        const now = Date.now();
+        const diff = now - t;
+        const min = Math.floor(diff / 60000);
+        if (min < 1) {
+            return "刚刚";
+        }
+        if (min < 60) {
+            return min + " 分钟前";
+        }
+        const hour = Math.floor(min / 60);
+        if (hour < 24) {
+            return hour + " 小时前";
+        }
+        const pad = n => String(n).padStart(2, "0");
+        return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+    }
+
+    function updateChatSessionTitleFromCache() {
+        const titleEl = document.getElementById("chatSessionTitle");
+        if (!titleEl) {
+            return;
+        }
+        const sid = String(chatSessionId || "").trim();
+        if (!sid) {
+            titleEl.textContent = "会话";
+            return;
+        }
+        const found = (Array.isArray(chatSessionListCache) ? chatSessionListCache : []).find(x => x && String(x.sessionId || "").trim() === sid);
+        titleEl.textContent = found && found.title ? found.title : "会话";
+    }
+
+    function setChatSessionPanelOpen(open) {
+        chatSessionPanelOpen = !!open;
+        const panel = document.getElementById("chatSessionPanel");
+        if (!panel) {
+            return;
+        }
+        panel.style.display = chatSessionPanelOpen ? "block" : "none";
+    }
+
+    function toggleChatSessionPanel() {
+        setChatSessionPanelOpen(!chatSessionPanelOpen);
+    }
+
+    async function fetchChatSessionsFromServer() {
+        await ensureCurrentUserIdReady();
+        try {
+            const resp = await fetch("/api/assistant/sessions", {
+                method: "GET",
+                headers: {
+                    ...buildUserHeaders(currentUserId)
+                },
+                credentials: "include"
+            });
+            const { json, empty } = await readJsonOrEmpty(resp);
+            if (!resp.ok) {
+                return null;
+            }
+            if (empty) {
+                return [];
+            }
+            if (json && ensureAuthOrRedirect(json)) {
+                return null;
+            }
+            if (json && (json.success !== undefined || json.code !== undefined) && !isSuccessResponse(json)) {
+                return null;
+            }
+            const data = unwrapData(json);
+            return Array.isArray(data) ? data : [];
+        } catch (e) {
+            return null;
+        }
+    }
+
+    async function refreshChatSessionList(options) {
+        const opt = options && typeof options === "object" ? options : {};
+        const preferServer = opt.preferServer !== false;
+        let list = null;
+        if (preferServer) {
+            list = await fetchChatSessionsFromServer();
+        }
+        if (!Array.isArray(list)) {
+            list = loadChatSessionListFromStorage();
+        }
+        const normalized = (Array.isArray(list) ? list : []).map(normalizeChatSessionInfo).filter(Boolean);
+        chatSessionListCache = normalized;
+        saveChatSessionListToStorage(normalized);
+        renderChatSessionList(normalized);
+        updateChatSessionTitleFromCache();
+        const subtitle = document.getElementById("chatSessionPanelSubtitle");
+        if (subtitle) {
+            subtitle.textContent = normalized.length ? `共 ${normalized.length} 个会话` : "暂无会话";
+        }
+    }
+
+    function renderChatSessionList(list) {
+        const el = document.getElementById("chatSessionList");
+        if (!el) {
+            return;
+        }
+        const items = Array.isArray(list) ? list : [];
+        if (!items.length) {
+            el.innerHTML = `<div style="padding: 0.75rem; color: var(--text-secondary); font-size: 0.85rem;">暂无会话，点击右上角新建开始对话</div>`;
+            return;
+        }
+        const sid = String(chatSessionId || "").trim();
+        el.innerHTML = items.map(item => {
+            const active = sid && item.sessionId === sid;
+            const title = item.title ? item.title : "会话";
+            const timeStr = formatChatSessionTime(item.lastMessageAt || item.updatedAt || item.createdAt);
+            return `
+                <div class="chat-session-item ${active ? "active" : ""}" data-session-id="${item.sessionId}">
+                    <div style="min-width: 0;">
+                        <div class="chat-session-item-title">${escapeHtml(title)}</div>
+                        <div class="chat-session-item-meta">${timeStr || "—"}</div>
+                    </div>
+                    <div class="chat-session-item-actions">
+                        <button class="chat-session-action-btn" type="button" data-action="rename" title="重命名"><i class="fa-solid fa-pen"></i></button>
+                        <button class="chat-session-action-btn" type="button" data-action="delete" title="删除"><i class="fa-solid fa-trash"></i></button>
+                    </div>
+                </div>
+            `;
+        }).join("");
+    }
+
+    async function createAndSwitchChatSession() {
+        await ensureCurrentUserIdReady();
+        const resp = await fetch("/api/assistant/sessions", {
+            method: "POST",
+            headers: {
+                ...buildUserHeaders(currentUserId)
+            },
+            credentials: "include"
+        });
+        if (!resp.ok) {
+            alert("创建会话失败，请稍后重试");
+            return null;
+        }
+        const data = await resp.json();
+        if (data && ensureAuthOrRedirect(data)) {
+            return null;
+        }
+        const sid = data && data.success && data.data && data.data.sessionId ? String(data.data.sessionId) : "";
+        if (!sid) {
+            alert("会话创建返回异常");
+            return null;
+        }
+        await switchToChatSession(sid, { refreshList: true });
+        return sid;
+    }
+
+    async function switchToChatSession(sessionId, options) {
+        const sid = String(sessionId || "").trim();
+        if (!sid) {
+            return false;
+        }
+        const opt = options && typeof options === "object" ? options : {};
+        if (chatSessionId && String(chatSessionId).trim() === sid) {
+            setChatSessionPanelOpen(false);
+            return true;
+        }
+        flushChatHistoryAppendQueue().catch(() => {});
+        chatSessionId = sid;
+        try {
+            localStorage.setItem(chatSessionStorageKey, sid);
+        } catch (e) {
+        }
+        chatHistory = [];
+        chatHistoryHasMore = false;
+        chatHistoryNextBeforeCreatedAt = null;
+        chatHistoryLoadingMore = false;
+        await restoreChatFromHistory();
+        if (opt.refreshList !== false) {
+            await refreshChatSessionList({ preferServer: true });
+        } else {
+            updateChatSessionTitleFromCache();
+        }
+        setChatSessionPanelOpen(false);
+        return true;
+    }
+
+    async function renameChatSession(sessionId) {
+        const sid = String(sessionId || "").trim();
+        if (!sid) {
+            return;
+        }
+        const current = (Array.isArray(chatSessionListCache) ? chatSessionListCache : []).find(x => x && x.sessionId === sid);
+        const defaultTitle = current && current.title ? current.title : "";
+        const nextTitle = window.prompt("请输入新的会话名称", defaultTitle);
+        if (nextTitle == null) {
+            return;
+        }
+        const title = String(nextTitle).trim();
+        if (!title) {
+            alert("会话名称不能为空");
+            return;
+        }
+        await ensureCurrentUserIdReady();
+        const resp = await fetch("/api/assistant/sessions/" + encodeURIComponent(sid) + "/title", {
+            method: "PUT",
+            headers: {
+                "Content-Type": "application/json",
+                ...buildUserHeaders(currentUserId)
+            },
+            credentials: "include",
+            body: JSON.stringify({ title })
+        });
+        const { json } = await readJsonOrEmpty(resp);
+        if (!resp.ok) {
+            alert("重命名失败，请稍后重试");
+            return;
+        }
+        if (json && ensureAuthOrRedirect(json)) {
+            return;
+        }
+        await refreshChatSessionList({ preferServer: true });
+    }
+
+    async function deleteChatSession(sessionId) {
+        const sid = String(sessionId || "").trim();
+        if (!sid) {
+            return;
+        }
+        const ok = window.confirm("确认删除该会话？删除后将无法恢复。");
+        if (!ok) {
+            return;
+        }
+        await ensureCurrentUserIdReady();
+        const resp = await fetch("/api/assistant/sessions/" + encodeURIComponent(sid), {
+            method: "DELETE",
+            headers: {
+                ...buildUserHeaders(currentUserId)
+            },
+            credentials: "include"
+        });
+        const { json } = await readJsonOrEmpty(resp);
+        if (!resp.ok) {
+            alert("删除失败，请稍后重试");
+            return;
+        }
+        if (json && ensureAuthOrRedirect(json)) {
+            return;
+        }
+        try {
+            const key = getChatHistoryStorageKeyForSession(sid);
+            if (key) {
+                localStorage.removeItem(key);
+            }
+        } catch (e) {
+        }
+        const deletingCurrent = chatSessionId && String(chatSessionId).trim() === sid;
+        await refreshChatSessionList({ preferServer: true });
+        if (deletingCurrent) {
+            await createAndSwitchChatSession();
+        }
+    }
+
+    function initChatSessionPanelEvents() {
+        const btn = document.getElementById("chatSessionButton");
+        const panel = document.getElementById("chatSessionPanel");
+        const newBtn = document.getElementById("chatSessionNewButton");
+        if (btn) {
+            btn.addEventListener("click", e => {
+                e.preventDefault();
+                e.stopPropagation();
+                toggleChatSessionPanel();
+                if (chatSessionPanelOpen) {
+                    refreshChatSessionList({ preferServer: true }).catch(() => {});
+                }
+            });
+        }
+        if (newBtn) {
+            newBtn.addEventListener("click", e => {
+                e.preventDefault();
+                e.stopPropagation();
+                createAndSwitchChatSession().catch(() => {});
+            });
+        }
+        if (panel) {
+            panel.addEventListener("click", e => {
+                const target = e.target;
+                const itemEl = target && target.closest ? target.closest(".chat-session-item") : null;
+                if (!itemEl) {
+                    return;
+                }
+                const sid = itemEl.getAttribute("data-session-id");
+                const actionBtn = target && target.closest ? target.closest("[data-action]") : null;
+                if (actionBtn) {
+                    const action = actionBtn.getAttribute("data-action");
+                    if (action === "rename") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        renameChatSession(sid).catch(() => {});
+                        return;
+                    }
+                    if (action === "delete") {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        deleteChatSession(sid).catch(() => {});
+                        return;
+                    }
+                }
+                e.preventDefault();
+                e.stopPropagation();
+                switchToChatSession(sid, { refreshList: false }).catch(() => {});
+            });
+        }
+        document.addEventListener("click", e => {
+            if (!chatSessionPanelOpen) {
+                return;
+            }
+            const panelEl = document.getElementById("chatSessionPanel");
+            const btnEl = document.getElementById("chatSessionButton");
+            const target = e.target;
+            if (panelEl && (panelEl === target || panelEl.contains(target))) {
+                return;
+            }
+            if (btnEl && (btnEl === target || btnEl.contains(target))) {
+                return;
+            }
+            setChatSessionPanelOpen(false);
+        });
+        document.addEventListener("keydown", e => {
+            if (e.key === "Escape" && chatSessionPanelOpen) {
+                setChatSessionPanelOpen(false);
+            }
+        });
+    }
+
     function normalizeChatTextForIntent(text) {
         return String(text || "").replaceAll(/\s+/g, "").trim();
     }
@@ -1490,7 +2347,7 @@
         }
         let selectedItems = extractSelectedItemsFromCurrentSelection(items);
         if (!selectedItems.length) {
-            const orderConfirmEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+            const orderConfirmEl = getLatestAiMessageByKind("order-confirm");
             if (orderConfirmEl) {
                 selectedItems = items.slice();
             }
@@ -1511,7 +2368,7 @@
     }
 
     async function submitPendingOrderConfirm() {
-        const wrapEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+        const wrapEl = getLatestAiMessageByKind("order-confirm");
         if (!wrapEl) {
             return true;
         }
@@ -1598,7 +2455,7 @@
     }
 
     function isChatCartVisible() {
-        return !!document.querySelector('.message.ai[data-chat-kind="cart"]') || !!document.getElementById("chat-cart-message");
+        return !!document.querySelector('.message.ai[data-chat-kind="cart"]');
     }
 
     function isChatProductsVisible() {
@@ -1712,7 +2569,7 @@
     }
 
     async function tryHandleChatOrderFlow(text) {
-        const orderConfirmEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+        const orderConfirmEl = getLatestAiMessageByKind("order-confirm");
         if (orderConfirmEl && isOrderCancelShortcut(text)) {
             addMessage(String(text || ""), "user", { appendToServer: true });
             removeExistingAiMessageByKind("order-confirm");
@@ -2048,8 +2905,19 @@
         return digits && digits[1] ? String(digits[1]).trim() : "";
     }
 
+    function sanitizeOrderCodeToken(value) {
+        const s = String(value || "").trim();
+        if (!s) {
+            return "";
+        }
+        if (/^[A-Za-z0-9-]{6,40}$/.test(s)) {
+            return s;
+        }
+        return "";
+    }
+
     function applyOrderListKeywordFromChat(next) {
-        const wrap = document.querySelector('.message.ai[data-chat-kind="order-list"]');
+        const wrap = getLatestAiMessageByKind("order-list");
         if (!wrap) {
             return false;
         }
@@ -2260,24 +3128,7 @@
         if (!t) {
             return "";
         }
-        const isPureNumberToken = /^\d+$/.test(t);
-        for (let i = 0; i < 3; i += 1) {
-            const orders = await fetchOrdersFromMall(userId, "ALL", { pageNo: 1, pageSize: 20 });
-            const matched = findOrderByToken(orders, t);
-            if (matched) {
-                const code = selectOrderDetailCodeFromOrder(matched);
-                if (code) {
-                    return code;
-                }
-            }
-            if (!isPureNumberToken) {
-                return t;
-            }
-            if (i < 2) {
-                await new Promise(resolve => setTimeout(resolve, 300));
-            }
-        }
-        return "";
+        return t;
     }
 
     function pickLatestOrderNoFromChatHistory() {
@@ -2328,10 +3179,11 @@
     }
 
     function pickOrderOpsCodeFromVisibleOrderDetail() {
-        const wrap = document.querySelector('.message.ai[data-chat-kind="order-detail"]');
-        if (!wrap) {
+        const wraps = document.querySelectorAll('.message.ai[data-chat-kind="order-detail"]');
+        if (!wraps || !wraps.length) {
             return "";
         }
+        const wrap = wraps[wraps.length - 1];
         const content = wrap.querySelector(".message-content");
         const ds = content && content.dataset ? content.dataset : null;
         const tradeCode = ds && ds.orderTradeCode ? String(ds.orderTradeCode || "").trim() : "";
@@ -2423,21 +3275,6 @@
                     removeTypingIndicator();
                 }
                 return true;
-            }
-            const orders = await fetchOrdersFromMall(currentUserId, "ALL", { pageNo: 1, pageSize: 20 });
-            const latestOrder = pickLatestOrderFromOrders(orders);
-            if (latestOrder) {
-                const latestCode = selectOrderDetailCodeFromOrder(latestOrder);
-                if (latestCode) {
-                    removeExistingAiMessageByKind("order-list");
-                    addTypingIndicator();
-                    try {
-                        await renderOrderDetailInChatByCode(latestCode, { createdAt: new Date().toISOString() });
-                    } finally {
-                        removeTypingIndicator();
-                    }
-                    return true;
-                }
             }
             const guessedCode = pickOrderOpsCodeFromVisibleOrderDetail() || pickLatestOrderNoFromChatHistory();
             if (guessedCode) {
@@ -2533,7 +3370,7 @@
             return true;
         }
         if (isReviewSubmit) {
-            const wrap = document.querySelector('.message.ai[data-chat-kind="order-review"]');
+            const wrap = getLatestAiMessageByKind("order-review");
             const submitBtn = wrap ? wrap.querySelector('button[data-action="review-submit"]') : null;
             if (!submitBtn) {
                 addMessage("还没有可提交的评价内容，请先输入“评价”或点击评价按钮填写后再提交。", "ai", { appendToServer: true });
@@ -2719,6 +3556,16 @@
         await sendMessageFromText(text);
     }
 
+    function handleKeyPress(event) {
+        if (!event) {
+            return;
+        }
+        if (event.key === "Enter") {
+            event.preventDefault();
+            sendMessage();
+        }
+    }
+
     function renderSuggestions(list) {
         const container = document.getElementById("suggestion-chips");
         if (!container) {
@@ -2885,7 +3732,9 @@
         container.scrollTop = container.scrollHeight;
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist && (type === "ai" || type === "user")) {
-            pushChatHistory({ kind: "text", role: type, text: String(text || ""), createdAt, appendToServer: !!(options && options.appendToServer === true) });
+            const appendToServer = resolveAppendToServerFlag(options);
+            const serverRecorded = !!(options && options.serverRecorded === true);
+            pushChatHistory({ kind: "text", role: type, text: String(text || ""), createdAt, appendToServer, serverRecorded });
         }
     }
 
@@ -2978,7 +3827,9 @@
         chatLastProducts = normalizedList;
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist) {
-            pushChatHistory({ kind: "products", products: normalizedList, createdAt, appendToServer: !!(options && options.appendToServer === true) });
+            const appendToServer = resolveAppendToServerFlag(options);
+            const serverRecorded = !!(options && options.serverRecorded === true);
+            pushChatHistory({ kind: "products", products: normalizedList, createdAt, appendToServer, serverRecorded });
         }
     }
 
@@ -4075,10 +4926,26 @@
     }
 
     function removeExistingAiMessageByKind(kind) {
-        const el = document.querySelector(`.message.ai[data-chat-kind="${kind}"]`);
-        if (el) {
-            el.remove();
+        const nodes = document.querySelectorAll(`.message.ai[data-chat-kind="${kind}"]`);
+        if (!nodes || !nodes.length) {
+            return;
         }
+        nodes.forEach(el => {
+            if (!el || !el.dataset) {
+                return;
+            }
+            if (String(el.dataset.chatReplaceable || "") === "true") {
+                el.remove();
+            }
+        });
+    }
+
+    function getLatestAiMessageByKind(kind) {
+        const nodes = document.querySelectorAll(`.message.ai[data-chat-kind="${kind}"]`);
+        if (!nodes || !nodes.length) {
+            return null;
+        }
+        return nodes[nodes.length - 1];
     }
 
     function createOrReuseAiMessageByKind(kind, options) {
@@ -4086,10 +4953,14 @@
         if (!container) {
             return null;
         }
-        removeExistingAiMessageByKind(kind);
+        const replaceExisting = !!(options && options.replaceExisting === true);
+        if (replaceExisting) {
+            removeExistingAiMessageByKind(kind);
+        }
         const message = document.createElement("div");
         message.className = "message ai";
         message.dataset.chatKind = kind;
+        message.dataset.chatReplaceable = replaceExisting ? "true" : "false";
         const avatar = document.createElement("div");
         avatar.className = "message-avatar";
         avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
@@ -4524,6 +5395,16 @@
             ? "RETURN_REFUND"
             : "ONLY_REFUND";
         const initialReason = String((options && options.defaultReason) || "").trim();
+        const shouldPersist = !(options && options.persist === false);
+        if (shouldPersist) {
+            pushChatHistory({
+                kind: "order-after-sale",
+                role: "ai",
+                payload: { orderCode: code, defaultType: initialType, defaultReason: initialReason },
+                createdAt,
+                appendToServer: true
+            });
+        }
         wrap.content.innerHTML = `
             <div style="border:1px solid var(--border-color); border-radius:0.95rem; background:linear-gradient(180deg,#FFFFFF 0%,#F8FAFC 100%); padding:0.95rem;">
                 <div style="display:flex; align-items:center; justify-content:space-between; gap:0.6rem; flex-wrap:wrap;">
@@ -4602,15 +5483,6 @@
                 }
             });
         }
-        const shouldPersist = !(options && options.persist === false);
-        if (shouldPersist) {
-            pushChatHistory({
-                kind: "order-after-sale",
-                role: "ai",
-                payload: { orderCode: code, defaultType: selectedType, defaultReason: initialReason },
-                createdAt
-            });
-        }
         scheduleChatScrollToBottom(wrap.container);
     }
 
@@ -4666,7 +5538,7 @@
         `;
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist) {
-            pushChatHistory({ kind: "order-review-view", role: "ai", payload: { orderCode: code, comments: rows }, createdAt });
+            pushChatHistory({ kind: "order-review-view", role: "ai", payload: { orderCode: code, comments: rows }, createdAt, appendToServer: true });
         }
         scheduleChatScrollToBottom(wrap.container);
     }
@@ -4922,7 +5794,7 @@
         });
         const shouldPersist = !(options && options.persist === false);
         if (shouldPersist) {
-            pushChatHistory({ kind: "order-review", role: "ai", payload: { orderCode: draft.tradeCode || code, detailPayload: detailPayload && typeof detailPayload === "object" ? detailPayload : null }, createdAt });
+            pushChatHistory({ kind: "order-review", role: "ai", payload: { orderCode: draft.tradeCode || code, detailPayload: detailPayload && typeof detailPayload === "object" ? detailPayload : null }, createdAt, appendToServer: true });
         }
     }
 
@@ -5079,7 +5951,9 @@
     function removeChatAfterSaleDetailWindows(exceptKind) {
         document.querySelectorAll('.message.ai[data-chat-kind^="order-after-sale-detail-"]').forEach(el => {
             if (!exceptKind || el.dataset.chatKind !== exceptKind) {
-                el.remove();
+                if (el && el.dataset && String(el.dataset.chatReplaceable || "") === "true") {
+                    el.remove();
+                }
             }
         });
     }
@@ -5098,26 +5972,22 @@
         if (!anchorMessage || !anchorMessage.parentElement) {
             return;
         }
-        let panelMessage = document.querySelector(`.message.ai[data-chat-kind="${kind}"]`);
-        if (!panelMessage) {
-            panelMessage = document.createElement("div");
-            panelMessage.className = "message ai";
-            panelMessage.dataset.chatKind = kind;
-            const avatar = document.createElement("div");
-            avatar.className = "message-avatar";
-            avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
-            const content = document.createElement("div");
-            content.className = "message-content";
-            panelMessage.appendChild(avatar);
-            panelMessage.appendChild(content);
-        }
+        const panelMessage = document.createElement("div");
+        panelMessage.className = "message ai";
+        panelMessage.dataset.chatKind = kind;
+        panelMessage.dataset.chatReplaceable = "false";
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
+        panelMessage.appendChild(avatar);
+        panelMessage.appendChild(content);
         const panelContent = panelMessage.querySelector(".message-content");
         if (panelContent) {
             panelContent.innerHTML = buildChatAfterSaleDetailHtml(record);
         }
-        if (anchorMessage.nextSibling !== panelMessage) {
-            anchorMessage.parentElement.insertBefore(panelMessage, anchorMessage.nextSibling);
-        }
+        anchorMessage.parentElement.insertBefore(panelMessage, anchorMessage.nextSibling);
         const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
         upsertMessageTimeEl(panelMessage, createdAt);
         scheduleChatScrollToBottom(anchorMessage.parentElement);
@@ -5142,7 +6012,8 @@
                 kind: "order-after-sale-detail",
                 role: "ai",
                 payload: { orderCode: code, record: { ...record } },
-                createdAt
+                createdAt,
+                appendToServer: true
             });
         }
         scheduleChatScrollToBottom(wrap.container);
@@ -5240,9 +6111,9 @@
         const unwrapped = unwrapOrderDetailPayload(order);
         const rawOrder = unwrapped && typeof unwrapped === "object" ? unwrapped : { raw: unwrapped };
         const o = mergeChatOrderDetailItems(rawOrder);
-        const tradeCode = pickFirstString(o, ["tradeCode", "orderCode"]) || "";
-        const orderNo = pickFirstString(o, ["orderNo", "orderSn", "sn", "tradeCode", "orderCode", "code"]) || pickFirstString(o, ["orderId", "id"]) || "—";
-        const orderOpsCode = tradeCode || pickFirstString(o, ["tradeCode", "orderCode", "orderNo", "orderSn", "sn", "code"]) || orderNo;
+        const tradeCode = sanitizeOrderCodeToken(pickFirstString(o, ["tradeCode", "orderCode", "code"])) || "";
+        const orderNo = sanitizeOrderCodeToken(pickFirstString(o, ["orderNo", "orderSn", "sn", "tradeCode", "orderCode", "code"])) || pickFirstString(o, ["orderId", "id"]) || "—";
+        const orderOpsCode = tradeCode || sanitizeOrderCodeToken(pickFirstString(o, ["tradeCode", "orderCode", "orderNo", "orderSn", "sn", "code"])) || orderNo;
         contentEl.dataset.orderNo = String(orderNo || "");
         contentEl.dataset.orderOpsCode = String(orderOpsCode || "");
         contentEl.dataset.orderTradeCode = String(tradeCode || "");
@@ -5453,7 +6324,7 @@
         const shouldPersist = !(opt.persist === false);
         if (shouldPersist) {
             const createdAt = opt.createdAt ? String(opt.createdAt) : new Date().toISOString();
-            pushChatHistory({ kind: "order-detail", role: "ai", payload: { order: o }, createdAt });
+            pushChatHistory({ kind: "order-detail", role: "ai", payload: { order: o }, createdAt, appendToServer: true });
         }
     }
 
@@ -5462,7 +6333,14 @@
         if (!p || typeof p !== "object") {
             return false;
         }
-        const id = pickFirstString(p, ["tradeCode", "code", "orderCode", "orderNo", "orderSn", "sn"]) || pickFirstString(p, ["orderId", "id"]);
+        if ((p.success !== undefined || p.code !== undefined) && !isSuccessResponse(p)) {
+            const quickId = sanitizeOrderCodeToken(pickFirstString(p, ["tradeCode", "orderCode", "orderNo", "orderSn", "sn", "code"])) || pickFirstString(p, ["orderId", "id"]);
+            const quickItems = extractOrderItems(p);
+            if (!quickId && !quickItems.length) {
+                return false;
+            }
+        }
+        const id = sanitizeOrderCodeToken(pickFirstString(p, ["tradeCode", "orderCode", "orderNo", "orderSn", "sn", "code"])) || pickFirstString(p, ["orderId", "id"]);
         if (id && String(id).trim()) {
             return true;
         }
@@ -5508,20 +6386,6 @@
                 await new Promise(resolve => setTimeout(resolve, retryDelayMs));
             }
         }
-        if (!skipFallback && !isMeaningfulOrderDetailPayload(payload) && currentUserId != null) {
-            const resolved = await resolveOrderDetailCodeByToken(currentUserId, code);
-            if (resolved && resolved !== code) {
-                result = await fetchOrderDetailFromMall(resolved);
-                payload = result && result.ok ? result.data : (result ? result.raw : null);
-            }
-            if (!isMeaningfulOrderDetailPayload(payload)) {
-                const orders = await fetchOrdersFromMall(currentUserId, "ALL", { pageNo: 1, pageSize: 20 });
-                const matched = findOrderByToken(orders, code);
-                if (matched) {
-                    payload = matched;
-                }
-            }
-        }
         if (!isMeaningfulOrderDetailPayload(payload)) {
             wrap.content.innerHTML = "<div style=\"padding:0.75rem; color:var(--text-secondary);\">订单详情加载失败，请先输入“查看订单”确认订单是否创建成功。</div>";
             scheduleChatScrollToBottom(wrap.container);
@@ -5545,7 +6409,7 @@
         const skipConfirmRequest = !!(options && options.skipConfirmRequest === true);
         chatPendingOrderConfirm = { submitPayload: presetSubmitPayload };
         if (shouldPersist) {
-            pushChatHistory({ kind: "order-confirm", role: "ai", payload: { selectedItems: items, submitPayload: presetSubmitPayload }, createdAt });
+            pushChatHistory({ kind: "order-confirm", role: "ai", payload: { selectedItems: items, submitPayload: presetSubmitPayload }, createdAt, appendToServer: true });
         }
         const { totalQuantity, originalAmount, discountAmount, payableAmount } = calcSelectedOrderSummary(items);
 
@@ -5609,7 +6473,7 @@
         receiverCard.appendChild(receiverLine2);
         card.appendChild(receiverCard);
         fetchDefaultReceiverFromMall(currentUserId).then(info => {
-            const wrapEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+            const wrapEl = getLatestAiMessageByKind("order-confirm");
             if (!wrapEl) {
                 return;
             }
@@ -5767,7 +6631,7 @@
             confirmBtn.disabled = true;
         } else {
             confirmOrderOnServer(currentUserId, items).then(result => {
-                const wrapEl = document.querySelector('.message.ai[data-chat-kind="order-confirm"]');
+                const wrapEl = getLatestAiMessageByKind("order-confirm");
                 if (!wrapEl) {
                     return;
                 }
@@ -6320,7 +7184,7 @@
             page += 1;
         }
         renderOrderListMessageContent(content, collected);
-        pushChatHistory({ kind: "order-list", role: "ai", payload: { orders: collected }, createdAt });
+        pushChatHistory({ kind: "order-list", role: "ai", payload: { orders: collected }, createdAt, appendToServer: true });
     }
 
     function renderCartInChat(cart, options) {
@@ -6328,81 +7192,27 @@
         if (!container) {
             return;
         }
-        const forceNew = !!(options && options.forceNew === true);
-
-        function findExisting() {
-            const byId = container.querySelector("#chat-cart-message");
-            if (byId) {
-                return byId;
-            }
-            const tagged = container.querySelectorAll('.message.ai[data-chat-kind="cart"]');
-            if (tagged && tagged.length) {
-                return tagged[tagged.length - 1];
-            }
-            const messages = container.querySelectorAll(".message.ai");
-            for (let i = messages.length - 1; i >= 0; i -= 1) {
-                const m = messages[i];
-                const c = m ? m.querySelector(".message-content") : null;
-                const text = c ? (c.textContent || "") : "";
-                if (text.includes("购物车列表（") || text.includes("购物车暂无商品")) {
-                    m.id = "chat-cart-message";
-                    m.dataset.chatKind = "cart";
-                    return m;
-                }
-            }
-            return null;
-        }
-
-        let message = null;
-        if (!forceNew) {
-            message = findExisting();
-        }
-        if (!message) {
-            message = document.createElement("div");
-            message.className = "message ai";
-            message.id = "chat-cart-message";
-            message.dataset.chatKind = "cart";
-            const avatar = document.createElement("div");
-            avatar.className = "message-avatar";
-            avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
-            const content = document.createElement("div");
-            content.className = "message-content";
-            message.appendChild(avatar);
-            message.appendChild(content);
-            container.appendChild(message);
-        } else {
-            container.appendChild(message);
-        }
-        const candidates = container.querySelectorAll(".message.ai");
-        candidates.forEach(m => {
-            if (!m || m === message) {
-                return;
-            }
-            if (m.id === "chat-cart-message") {
-                m.remove();
-                return;
-            }
-            if (m.dataset && m.dataset.chatKind === "cart") {
-                m.remove();
-                return;
-            }
-            const c = m.querySelector(".message-content");
-            const text = c ? (c.textContent || "") : "";
-            if (text.includes("购物车列表（") || text.includes("购物车暂无商品")) {
-                m.remove();
-            }
-        });
-        const content = message.querySelector(".message-content");
-        if (content) {
-            renderChatCartMessageContent(content, cart);
-        }
+        const message = document.createElement("div");
+        message.className = "message ai";
+        message.dataset.chatKind = "cart";
+        const avatar = document.createElement("div");
+        avatar.className = "message-avatar";
+        avatar.innerHTML = '<i class="fa-solid fa-robot"></i>';
+        const content = document.createElement("div");
+        content.className = "message-content";
+        message.appendChild(avatar);
+        message.appendChild(content);
+        container.appendChild(message);
+        renderChatCartMessageContent(content, cart);
         container.scrollTop = container.scrollHeight;
         updateHeaderCartBadge(calcCartQuantityTotalFromCart(cart));
         const shouldPersist = !(options && options.persist === false);
         const createdAt = options && options.createdAt ? String(options.createdAt) : new Date().toISOString();
         upsertMessageTimeEl(message, createdAt);
         if (shouldPersist) {
-            pushChatHistory({ kind: "cart", cart: cart || null, createdAt, appendToServer: !!(options && options.appendToServer === true) });
+            const appendToServer = resolveAppendToServerFlag(options);
+            const serverRecorded = !!(options && options.serverRecorded === true);
+            pushChatHistory({ kind: "cart", cart: cart || null, createdAt, appendToServer, serverRecorded });
         }
     }
 
@@ -6438,6 +7248,7 @@
 
     document.addEventListener("DOMContentLoaded", async () => {
         await initSidebarUserProfile();
+        initChatSessionPanelEvents();
         try {
             const sid = localStorage.getItem(chatSessionStorageKey);
             if (sid) {
@@ -6445,6 +7256,9 @@
             }
         } catch (e) {
         }
+        await refreshChatSessionList({ preferServer: false });
+        await ensureSession();
+        await refreshChatSessionList({ preferServer: true });
         await restoreChatFromHistory();
         try {
             const params = new URLSearchParams(window.location.search || "");
@@ -6474,7 +7288,6 @@
                 }
             });
         }
-        await ensureSession();
     });
 </script>
 </body>

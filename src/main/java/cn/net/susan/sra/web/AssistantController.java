@@ -1,6 +1,9 @@
 package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.domain.ChatSession;
+import cn.net.susan.sra.domain.ChatSessionDeleteResponse;
+import cn.net.susan.sra.domain.ChatSessionInfo;
+import cn.net.susan.sra.domain.ChatSessionRenameResponse;
 import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageRequest;
@@ -14,10 +17,14 @@ import cn.net.susan.sra.service.ShoppingAssistantService;
 import cn.net.susan.sra.service.AssistantOrchestratorService;
 import cn.net.susan.sra.user.UserContextHolder;
 import jakarta.validation.Valid;
+import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
@@ -32,6 +39,7 @@ public class AssistantController {
 
     private final RecommendationService recommendationService;
     private final AssistantOrchestratorService assistantOrchestratorService;
+    private final ChatSessionService chatSessionService;
 
     /**
      * 构造方法
@@ -49,6 +57,7 @@ public class AssistantController {
                                CartService cartService,
                                ChatHistoryService chatHistoryService) {
         this.recommendationService = recommendationService;
+        this.chatSessionService = chatSessionService;
         this.assistantOrchestratorService = new AssistantOrchestratorService(
                 shoppingAssistantService,
                 recommendationService,
@@ -67,6 +76,24 @@ public class AssistantController {
     @PostMapping("/assistant/sessions")
     public ChatSession createSession() {
         return assistantOrchestratorService.createSession();
+    }
+
+    @GetMapping("/assistant/sessions")
+    public List<ChatSessionInfo> listSessions() {
+        return chatSessionService.listSessionInfos(UserContextHolder.getUserIdString());
+    }
+
+    @PutMapping("/assistant/sessions/{sessionId}/title")
+    public ChatSessionRenameResponse renameSession(@PathVariable("sessionId") String sessionId, @RequestBody java.util.Map<String, Object> body) {
+        String title = body != null && body.get("title") != null ? String.valueOf(body.get("title")) : null;
+        boolean updated = chatSessionService.renameSession(UserContextHolder.getUserIdString(), sessionId, title).isPresent();
+        return new ChatSessionRenameResponse(updated);
+    }
+
+    @DeleteMapping("/assistant/sessions/{sessionId}")
+    public ChatSessionDeleteResponse deleteSession(@PathVariable("sessionId") String sessionId) {
+        boolean deleted = chatSessionService.deleteSession(UserContextHolder.getUserIdString(), sessionId);
+        return new ChatSessionDeleteResponse(deleted);
     }
 
     /**

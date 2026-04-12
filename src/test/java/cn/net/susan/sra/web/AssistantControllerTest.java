@@ -2,6 +2,7 @@ package cn.net.susan.sra.web;
 
 import cn.net.susan.sra.domain.ChatSession;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
+import cn.net.susan.sra.domain.ChatSessionInfo;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
@@ -31,8 +32,10 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.never;
@@ -82,6 +85,47 @@ class AssistantControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.sessionId").value("sid-123"));
+    }
+
+    @Test
+    void should_list_sessions_when_logged_in() throws Exception {
+        ChatSessionInfo s1 = new ChatSessionInfo();
+        s1.setSessionId("sid-1");
+        s1.setTitle("会话1");
+        Mockito.when(chatSessionService.listSessionInfos("1")).thenReturn(List.of(s1));
+
+        mockMvc.perform(get("/api/assistant/sessions")
+                        .header("X-User-Id", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data").isArray())
+                .andExpect(jsonPath("$.data[0].sessionId").value("sid-1"))
+                .andExpect(jsonPath("$.data[0].title").value("会话1"));
+    }
+
+    @Test
+    void should_rename_session_when_request_valid() throws Exception {
+        Mockito.when(chatSessionService.renameSession("1", "sid-1", "改名后"))
+                .thenReturn(Optional.of(new cn.net.susan.sra.memory.ChatSessionDocument()));
+
+        mockMvc.perform(put("/api/assistant/sessions/sid-1/title")
+                        .header("X-User-Id", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(java.util.Map.of("title", "改名后"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.updated").value(true));
+    }
+
+    @Test
+    void should_delete_session_when_request_valid() throws Exception {
+        Mockito.when(chatSessionService.deleteSession("1", "sid-1")).thenReturn(true);
+
+        mockMvc.perform(delete("/api/assistant/sessions/sid-1")
+                        .header("X-User-Id", "1"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.deleted").value(true));
     }
 
     @Test
