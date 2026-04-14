@@ -1,11 +1,13 @@
 package cn.net.susan.sra.service;
 
+import cn.net.susan.sra.domain.ChatSession;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 @Service
@@ -21,6 +23,11 @@ public class RagService {
     );
 
     private final VectorStore vectorStore;
+    private final Environment environment;
+
+    private static final String DEFAULT_CHAT_QUERY_SUFFIX = "商品 价格 规格 库存";
+    private static final int DEFAULT_CHAT_TOP_K = 6;
+    private static final double DEFAULT_CHAT_SIMILARITY_THRESHOLD = -1;
 
     public List<String> retrieveTop5ProductsForKeyboardQuery(String userMessage) {
         List<String> items = retrieveTopProductNames(
@@ -49,6 +56,37 @@ public class RagService {
         String query = buildRagQuery(userMessage, "商品特性 材质 评价要点");
         List<Document> docs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
         return buildReviewDraft(userMessage, docs);
+    }
+
+    /**
+     * 构建对话场景下的 RAG 检索参数。
+     *
+     * @param userMessage 用户输入
+     * @param session     会话上下文（可为空）
+     * @param scene       场景（可为空，默认 chat）
+     * @return SearchRequest
+     */
+    public SearchRequest buildChatSearchRequest(String userMessage, ChatSession session, String scene) {
+        String s = scene != null ? scene.trim().toLowerCase() : "";
+        if (s.isBlank()) {
+            s = "chat";
+        }
+        int topK = parseInt(environment.getProperty("sra.ai.rag." + s + ".top-k"), DEFAULT_CHAT_TOP_K);
+        double threshold = parseDouble(environment.getProperty("sra.ai.rag." + s + ".similarity-threshold"), DEFAULT_CHAT_SIMILARITY_THRESHOLD);
+        String suffix = environment.getProperty("sra.ai.rag." + s + ".query-suffix");
+        if (suffix == null || suffix.isBlank()) {
+            suffix = DEFAULT_CHAT_QUERY_SUFFIX;
+        }
+        String budgetHint = buildBudgetHint(session);
+        String query = buildRagQuery(userMessage, suffix + (budgetHint.isBlank() ? "" : (" " + budgetHint)));
+
+        SearchRequest.Builder builder = SearchRequest.builder().query(query).topK(Math.max(1, topK));
+        if (threshold <= 0) {
+            builder = builder.similarityThresholdAll();
+        } else {
+            builder = builder.similarityThreshold(threshold);
+        }
+        return builder.build();
     }
 
     private List<String> retrieveTopProductNames(
@@ -169,5 +207,41 @@ public class RagService {
         }
         return false;
     }
-}
 
+    private String buildBudgetHint(ChatSession session) {
+        Integer min = session != null ? session.getBudgetMinYuan() : null;
+        Integer max = session != null ? session.getBudgetMaxYuan() : null;
+        if (min == null && max == null) {
+            return "";
+        }
+        if (min != null && max != null) {
+            return "预算 " + min + "-" + max + " 元";
+        }
+        if (max != null) {
+            return "预算不超过 " + max + " 元";
+        }
+        return "预算不少于 " + min + " 元";
+    }
+
+    private int parseInt(String raw, int defaultValue) {
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            return Integer.parseInt(raw.trim());
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+
+    private double parseDouble(String raw, double defaultValue) {
+        if (raw == null || raw.isBlank()) {
+            return defaultValue;
+        }
+        try {
+            return Double.parseDouble(raw.trim());
+        } catch (NumberFormatException e) {
+            return defaultValue;
+        }
+    }
+}

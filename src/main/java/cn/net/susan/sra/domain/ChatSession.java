@@ -28,6 +28,10 @@ public class ChatSession {
      */
     private List<ChatRecommendedProduct> lastRecommendedProducts;
 
+    private Integer budgetMinYuan;
+
+    private Integer budgetMaxYuan;
+
 /**
  * 获取 SessionId
  *
@@ -98,5 +102,21 @@ public class ChatSession {
  */
     public void setLastRecommendedProducts(List<ChatRecommendedProduct> lastRecommendedProducts) {
         this.lastRecommendedProducts = lastRecommendedProducts;
+    }
+
+    public Integer getBudgetMinYuan() {
+        return budgetMinYuan;
+    }
+
+    public void setBudgetMinYuan(Integer budgetMinYuan) {
+        this.budgetMinYuan = budgetMinYuan;
+    }
+
+    public Integer getBudgetMaxYuan() {
+        return budgetMaxYuan;
+    }
+
+    public void setBudgetMaxYuan(Integer budgetMaxYuan) {
+        this.budgetMaxYuan = budgetMaxYuan;
     }
 }

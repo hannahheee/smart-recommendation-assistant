@@ -15,6 +15,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.ai.vectorstore.SearchRequest;
+import org.springframework.core.env.Environment;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
@@ -51,6 +53,15 @@ class ShoppingAssistantServiceTest {
     private OrderTools orderTools;
 
     @Mock
+    private ChatSessionService chatSessionService;
+
+    @Mock
+    private ChatHistoryService chatHistoryService;
+
+    @Mock
+    private Environment environment;
+
+    @Mock
     private ChatClient chatClient;
 
     @Mock
@@ -59,12 +70,12 @@ class ShoppingAssistantServiceTest {
     @Mock
     private ChatClient.CallResponseSpec responseSpec;
 
-    private ShoppingAssistantService shoppingAssistantService;
+    private ShoppingAgentService shoppingAgentService;
 
     @BeforeEach
     void setUp() {
         UserContextHolder.set(UserContext.builder().userId(1L).build());
-        shoppingAssistantService = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        shoppingAgentService = new ShoppingAgentService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools, chatSessionService, chatHistoryService, environment);
     }
 
     @AfterEach
@@ -77,12 +88,15 @@ class ShoppingAssistantServiceTest {
         // Arrange
         ChatRequest request = new ChatRequest();
         request.setMessage("Is iPhone 15 in stock?");
+        when(promptService.buildSystemPrompt(null, 1L, null)).thenReturn("system");
         when(promptService.buildUserPrompt(1L, "Is iPhone 15 in stock?")).thenReturn("[userId:1]\nIs iPhone 15 in stock?");
         when(promptService.buildToolAwarePrompt("[userId:1]\nIs iPhone 15 in stock?")).thenReturn("[userId:1]\nIs iPhone 15 in stock?");
         when(promptService.shouldSkipRagAdvisorForToolFlow("[userId:1]\nIs iPhone 15 in stock?")).thenReturn(false);
+        when(ragService.buildChatSearchRequest(anyString(), any(), any())).thenReturn(SearchRequest.builder().query("q").topK(1).build());
 
         // Mock Chat Client Fluent API
         when(chatClientBuilder.defaultTools(productTools, cartTools, orderTools)).thenReturn(chatClientBuilder);
+        when(chatClientBuilder.defaultSystem(anyString())).thenReturn(chatClientBuilder);
         when(chatClientBuilder.build()).thenReturn(chatClient);
         
         when(chatClient.prompt()).thenReturn(requestSpec);
@@ -94,7 +108,7 @@ class ShoppingAssistantServiceTest {
         when(responseSpec.content()).thenReturn(expectedResponse);
 
         // Act
-        String actualResponse = shoppingAssistantService.chat(request);
+        String actualResponse = shoppingAgentService.chat(request);
 
         // Assert
         assertEquals(expectedResponse, actualResponse);
@@ -104,6 +118,7 @@ class ShoppingAssistantServiceTest {
     void chat_shouldSkipRagAdvisor_whenExplicitToolInvocationPresent() {
         ChatRequest request = new ChatRequest();
         request.setMessage("我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。");
+        when(promptService.buildSystemPrompt(null, 1L, null)).thenReturn("system");
         when(promptService.buildUserPrompt(1L, "我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。"))
                 .thenReturn("[userId:1]\n我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。");
         when(promptService.buildToolAwarePrompt("[userId:1]\n我确认订单，请根据购物车已选商品下单，并调用 submitOrderFromSelectedCartItemsDetailed。"))
@@ -112,13 +127,14 @@ class ShoppingAssistantServiceTest {
                 .thenReturn(true);
 
         when(chatClientBuilder.defaultTools(productTools, cartTools, orderTools)).thenReturn(chatClientBuilder);
+        when(chatClientBuilder.defaultSystem(anyString())).thenReturn(chatClientBuilder);
         when(chatClientBuilder.build()).thenReturn(chatClient);
         when(chatClient.prompt()).thenReturn(requestSpec);
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
         when(responseSpec.content()).thenReturn("OK");
 
-        String actualResponse = shoppingAssistantService.chat(request);
+        String actualResponse = shoppingAgentService.chat(request);
 
         assertEquals("OK", actualResponse);
         verify(requestSpec, never()).advisors(any(QuestionAnswerAdvisor.class));

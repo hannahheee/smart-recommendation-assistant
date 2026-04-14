@@ -204,6 +204,28 @@ class AssistantControllerTest {
     }
 
     @Test
+    void should_persist_budget_preference_when_message_contains_budget_limit() throws Exception {
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
+        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("好的");
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setMessage("预算5000元以内，推荐一款笔记本");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        Mockito.verify(chatSessionService).updateBudgetPreference("sid-123", null, 5000);
+    }
+
+    @Test
     void should_route_to_order_action_when_user_confirms_order() throws Exception {
         ChatSession session = new ChatSession();
         session.setSessionId("sid-123");

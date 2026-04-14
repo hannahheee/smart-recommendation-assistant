@@ -136,6 +136,34 @@ public class ChatSessionService {
         });
     }
 
+    public void updateBudgetPreference(String sessionId, Integer budgetMinYuan, Integer budgetMaxYuan) {
+        String sid = sessionId != null ? sessionId.trim() : "";
+        if (sid.isBlank()) {
+            return;
+        }
+        if (budgetMinYuan == null && budgetMaxYuan == null) {
+            return;
+        }
+        Integer min = budgetMinYuan;
+        Integer max = budgetMaxYuan;
+        if (min != null && max != null && min > max) {
+            min = budgetMaxYuan;
+            max = budgetMinYuan;
+        }
+        Integer finalMin = min;
+        Integer finalMax = max;
+        repository.findById(sid).ifPresent(doc -> {
+            if (finalMin != null) {
+                doc.setBudgetMinYuan(finalMin);
+            }
+            if (finalMax != null) {
+                doc.setBudgetMaxYuan(finalMax);
+            }
+            doc.setUpdatedAt(Instant.now());
+            repository.save(doc);
+        });
+    }
+
     /**
      * 查询用户的会话列表（按 updatedAt 倒序）。
      *
@@ -335,6 +363,8 @@ public class ChatSessionService {
         doc.setLastMessageAt(null);
         doc.setMessageCount(0);
         doc.setLastRecommendedProducts(Collections.emptyList());
+        doc.setBudgetMinYuan(null);
+        doc.setBudgetMaxYuan(null);
         return doc;
     }
 
@@ -350,6 +380,8 @@ public class ChatSessionService {
         session.setCreatedAt(doc.getCreatedAt());
         session.setMessageCount(doc.getMessageCount());
         session.setLastRecommendedProducts(doc.getLastRecommendedProducts() == null ? Collections.emptyList() : doc.getLastRecommendedProducts());
+        session.setBudgetMinYuan(doc.getBudgetMinYuan());
+        session.setBudgetMaxYuan(doc.getBudgetMaxYuan());
         return session;
     }
 }
