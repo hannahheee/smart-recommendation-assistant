@@ -19,6 +19,10 @@ public class ChatRequest {
      */
     private String userId;
 
+    private String sessionId;
+
+    private String scene;
+
 /**
  * 获取 Message
  *
@@ -53,5 +57,21 @@ public class ChatRequest {
  */
     public void setUserId(String userId) {
         this.userId = userId;
+    }
+
+    public String getSessionId() {
+        return sessionId;
+    }
+
+    public void setSessionId(String sessionId) {
+        this.sessionId = sessionId;
+    }
+
+    public String getScene() {
+        return scene;
+    }
+
+    public void setScene(String scene) {
+        this.scene = scene;
     }
 }

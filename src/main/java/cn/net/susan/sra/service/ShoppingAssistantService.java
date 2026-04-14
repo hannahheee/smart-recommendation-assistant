@@ -12,17 +12,12 @@ import cn.net.susan.sra.tool.McpOrderTools;
 import cn.net.susan.sra.tool.McpProductTools;
 import cn.net.susan.sra.tool.OrderTools;
 import cn.net.susan.sra.tool.ProductTools;
-import cn.net.susan.sra.user.UserContextHolder;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
-import org.springframework.ai.vectorstore.SearchRequest;
-import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -36,10 +31,7 @@ import org.springframework.stereotype.Service;
 @Slf4j
 public class ShoppingAssistantService {
 
-    private final ChatClient.Builder chatClientBuilder;
-    private final VectorStore vectorStore;
-    private final RagService ragService;
-    private final PromptService promptService;
+    private final ShoppingAgentService shoppingAgentService;
     private final ProductTools productTools;
     private final CartTools cartTools;
     private final OrderTools orderTools;
@@ -74,120 +66,7 @@ public class ShoppingAssistantService {
      * @return AI回复内容
      */
     public String chat(ChatRequest request) {
-        String message = request.getMessage();
-        Long userId = UserContextHolder.getUserId();
-        String promptMessage = promptService.buildUserPrompt(userId, message);
-        log.info("assistant.llm.chat start, messageLen={}, preview={}", promptMessage != null ? promptMessage.length() : 0, preview(promptMessage));
-        if (message != null && !message.isBlank()) {
-            String s = message.replaceAll("\\s+", "");
-            if (s.contains("程序员键盘") || s.contains("机械键盘")) {
-                return ragKeyboards(message);
-            }
-            if ((s.contains("退货") || s.contains("退款")) && (s.contains("杂音") || s.contains("质量问题") || s.contains("耳机"))) {
-                return handleSmartReturn(userId, message);
-            }
-            if ((s.contains("好评") || s.contains("评价")) && (s.contains("瑜伽裤") || s.toLowerCase().contains("yoga"))) {
-                return handleSmartReview(userId, message);
-            }
-            if (s.contains("发布") && (s.contains("好评") || s.contains("评价"))) {
-                return handleSmartReviewPublish(userId, message);
-            }
-        }
-        
-        // 构建具备工具调用能力的ChatClient
-        ChatClient chatClient = chatClientBuilder
-                .defaultTools(currentProductToolForChatClient(), currentCartToolForChatClient(), currentOrderToolForChatClient())
-                .build();
-
-        String finalPrompt = promptService.buildToolAwarePrompt(promptMessage);
-        ChatClient.ChatClientRequestSpec spec = chatClient.prompt().user(finalPrompt);
-        if (!promptService.shouldSkipRagAdvisorForToolFlow(promptMessage)) {
-            spec = spec.advisors(new QuestionAnswerAdvisor(vectorStore, SearchRequest.builder().build()));
-        }
-        String content = spec.call().content();
-        log.info("assistant.llm.chat success");
-        return content;
-    }
-
-    private String ragKeyboards(String message) {
-        List<String> items = ragService.retrieveTop5ProductsForKeyboardQuery(message);
-        StringBuilder sb = new StringBuilder();
-        sb.append("为“程序员键盘 / 机械键盘 1000元”检索到的 Top5：\n");
-        for (int i = 0; i < items.size(); i++) {
-            sb.append("- ").append(items.get(i)).append("\n");
-        }
-        if (items.isEmpty()) {
-            sb.append("- 暂未检索到相关商品");
-        }
-        return sb.toString();
-    }
-
-    private String handleSmartReturn(Long userId, String message) {
-        boolean supportQuality7Days = ragService.isQualityIssueSupport7DaysReturn(message);
-        Matcher m = ORDER_CODE_MARKER_PATTERN.matcher(message != null ? message : "");
-        String code = null;
-        if (m.find()) {
-            code = m.group(1);
-        }
-        if (code == null || code.trim().isEmpty()) {
-            String policyLine = supportQuality7Days ? "质量问题支持 7 天无理由退货" : "请参考《电子产品退换货政策》";
-            return "已检索到退换货政策：" + policyLine + "\n请提供订单号，例如：订单号=ABC123456，以便为你提交退货申请。";
-        }
-        ApiResponse<Object> eligible = checkOrderEligibleForReturn(userId, code, "QUALITY_ISSUE");
-        if (eligible == null || !eligible.isSuccess() || !(eligible.getData() instanceof Boolean) || !((Boolean) eligible.getData())) {
-            String msg = eligible != null ? eligible.getMessage() : "订单暂不符合退货条件";
-            return "退货资格校验失败：" + (msg == null ? "" : msg);
-        }
-        ApiResponse<Object> submit = submitReturnRequest(userId, code, "QUALITY_ISSUE", "杂音");
-        if (submit == null || !submit.isSuccess()) {
-            String msg = submit != null ? submit.getMessage() : "退货申请提交失败";
-            return "退货申请提交失败：" + (msg == null ? "" : msg);
-        }
-        return "退货申请已提交。请将商品寄回订单详情页的退货地址，务必保留寄件凭证；运费由我方承担。";
-    }
-
-    private String handleSmartReview(Long userId, String message) {
-        String content = ragService.generateReviewDraft(message);
-        return "评价草稿：\n" + content + "\n是否发布？请回复“发布 订单号=XXXXXX”。";
-    }
-
-    private String handleSmartReviewPublish(Long userId, String message) {
-        Matcher m = ORDER_CODE_MARKER_PATTERN.matcher(message != null ? message : "");
-        String code = null;
-        if (m.find()) {
-            code = m.group(1);
-        }
-        if (code == null || code.trim().isEmpty()) {
-            return "请提供订单号，例如：发布 订单号=ABC123456。";
-        }
-        String content = "穿着非常舒适，面料亲肤透气，做瑜伽动作没有束缚感，推荐购买！";
-        ApiResponse<Object> resp = submitOrderReview(userId, code, 5, content, false);
-        if (resp == null || !resp.isSuccess()) {
-            String msg = resp != null ? resp.getMessage() : "提交评价失败";
-            return "提交评价失败：" + (msg == null ? "" : msg);
-        }
-        return "已发布评价：5星\n" + content;
-    }
-
-    private ApiResponse<Object> checkOrderEligibleForReturn(Long userId, String orderCode, String reasonType) {
-        if (shouldUseMcpOrderTool()) {
-            return mcpOrderTools.checkOrderEligibleForReturnDetailed(userId, orderCode, reasonType);
-        }
-        return orderTools.checkOrderEligibleForReturnDetailed(userId, orderCode, reasonType);
-    }
-
-    private ApiResponse<Object> submitReturnRequest(Long userId, String orderCode, String type, String desc) {
-        if (shouldUseMcpOrderTool()) {
-            return mcpOrderTools.submitReturnRequestDetailed(userId, orderCode, type, desc);
-        }
-        return orderTools.submitReturnRequestDetailed(userId, orderCode, type, desc);
-    }
-
-    private ApiResponse<Object> submitOrderReview(Long userId, String orderCode, Integer score, String content, Boolean anonymous) {
-        if (shouldUseMcpOrderTool()) {
-            return mcpOrderTools.submitOrderReviewDetailed(userId, orderCode, score, content, anonymous, List.of());
-        }
-        return orderTools.submitOrderReviewDetailed(userId, orderCode, score, content, anonymous, List.of());
+        return shoppingAgentService.chat(request);
     }
 
     /**

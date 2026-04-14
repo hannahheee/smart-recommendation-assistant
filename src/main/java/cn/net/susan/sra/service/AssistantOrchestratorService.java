@@ -66,6 +66,10 @@ public class AssistantOrchestratorService {
     private static final Pattern ORDER_CANCEL_INTENT = Pattern.compile(".*(取消|撤销|关闭).*(订单).*|.*(订单).*(取消|撤销|关闭).*");
     private static final Pattern ORDER_RECEIVE_INTENT = Pattern.compile(".*(确认收货|收货|签收).*");
     private static final Pattern ORDER_AFTER_SALE_INTENT = Pattern.compile(".*(退货|退款|售后|申请售后|申请退货|申请退款).*");
+    private static final Pattern BUDGET_RANGE_PATTERN = Pattern.compile("([0-9]{2,6})\\s*(?:元|块|rmb)?\\s*(?:-|到|~|～|—|至)\\s*([0-9]{2,6})\\s*(?:元|块|rmb)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BUDGET_MAX_PATTERN = Pattern.compile("([0-9]{2,6})\\s*(?:元|块|rmb)?\\s*(?:以内|以下|不超过|最多|上限)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BUDGET_PREFIX_PATTERN = Pattern.compile("(?:预算|价位|价格)\\s*[:：]?\\s*([0-9]{2,6})\\s*(?:元|块|rmb)?", Pattern.CASE_INSENSITIVE);
+    private static final Pattern BUDGET_WAN_MAX_PATTERN = Pattern.compile("([0-9]{1,3})\\s*万\\s*(?:以内|以下|不超过|最多|上限|左右)?");
 
     /**
      * 新建会话
@@ -104,6 +108,10 @@ public class AssistantOrchestratorService {
         var session = sessionOpt.get();
         var resp = new SendMessageResponse(null, DEFAULT_SUGGESTIONS);
         Long effectiveUserId = resolveUserId(userId).orElse(DEMO_USER_ID);
+        BudgetRange budget = parseBudgetPreference(message);
+        if (budget != null) {
+            chatSessionService.updateBudgetPreference(sessionId, budget.minYuan, budget.maxYuan);
+        }
 
         if (isOrderIntent(message)) {
             if (isOrderConfirmIntent(message)) {
@@ -144,6 +152,8 @@ public class AssistantOrchestratorService {
         ChatRequest chatRequest = new ChatRequest();
         chatRequest.setMessage(message);
         chatRequest.setUserId(String.valueOf(effectiveUserId));
+        chatRequest.setSessionId(sessionId);
+        chatRequest.setScene("chat");
         String answer = shoppingAssistantService.chat(chatRequest);
         resp.setAnswer(answer);
         RecommendationRequest recReq = new RecommendationRequest();
@@ -254,5 +264,69 @@ public class AssistantOrchestratorService {
         }
         sb.append("\n\n如果你告诉我你的预算上限、常用场景（办公/编程/游戏）和偏好（轻薄/续航/屏幕），我可以再精确筛选。");
         return sb.toString();
+    }
+
+    private BudgetRange parseBudgetPreference(String message) {
+        if (message == null || message.isBlank()) {
+            return null;
+        }
+        String s = message.replaceAll("\\s+", "");
+        java.util.regex.Matcher range = BUDGET_RANGE_PATTERN.matcher(s);
+        if (range.find()) {
+            Integer a = parsePositiveInt(range.group(1));
+            Integer b = parsePositiveInt(range.group(2));
+            if (a == null && b == null) {
+                return null;
+            }
+            if (a != null && b != null) {
+                return a <= b ? new BudgetRange(a, b) : new BudgetRange(b, a);
+            }
+            return new BudgetRange(a, b);
+        }
+        java.util.regex.Matcher max = BUDGET_MAX_PATTERN.matcher(s);
+        if (max.find()) {
+            Integer v = parsePositiveInt(max.group(1));
+            return v != null ? new BudgetRange(null, v) : null;
+        }
+        java.util.regex.Matcher prefix = BUDGET_PREFIX_PATTERN.matcher(s);
+        if (prefix.find()) {
+            Integer v = parsePositiveInt(prefix.group(1));
+            return v != null ? new BudgetRange(null, v) : null;
+        }
+        java.util.regex.Matcher wan = BUDGET_WAN_MAX_PATTERN.matcher(s);
+        if (wan.find()) {
+            Integer v = parsePositiveInt(wan.group(1));
+            if (v == null) {
+                return null;
+            }
+            return new BudgetRange(null, v * 10000);
+        }
+        return null;
+    }
+
+    private Integer parsePositiveInt(String s) {
+        if (s == null) {
+            return null;
+        }
+        String v = s.trim();
+        if (!v.matches("\\d+")) {
+            return null;
+        }
+        try {
+            int n = Integer.parseInt(v);
+            return n > 0 ? n : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private static final class BudgetRange {
+        private final Integer minYuan;
+        private final Integer maxYuan;
+
+        private BudgetRange(Integer minYuan, Integer maxYuan) {
+            this.minYuan = minYuan;
+            this.maxYuan = maxYuan;
+        }
     }
 }

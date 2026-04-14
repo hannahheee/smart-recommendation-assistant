@@ -11,17 +11,23 @@ import cn.net.susan.sra.memory.ChatHistoryEntryRepository;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
+import org.springframework.ai.chat.memory.ChatMemory;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 /**
@@ -34,15 +40,27 @@ import org.springframework.stereotype.Service;
  * @date 2026-03-24
  */
 @Service
-public class ChatHistoryService {
+public class ChatHistoryService implements ChatMemory {
 
     private final ObjectMapper objectMapper;
     private final ChatHistoryEntryRepository repository;
 
+    @Value("${sra.ai.memory.write-through:false}")
+    private boolean memoryWriteThrough = false;
+
+    @Value("${sra.ai.history.fallback.enabled:true}")
+    private boolean fallbackEnabled = true;
+
+    @Value("${sra.ai.history.fallback.max-sessions:2000}")
+    private int fallbackMaxSessions = 2000;
+
+    @Value("${sra.ai.history.fallback.max-entries-per-session:500}")
+    private int fallbackMaxEntriesPerSession = 500;
+
     @Autowired(required = false)
     private ChatSessionService chatSessionService;
 
-    private final ConcurrentMap<String, List<ChatHistoryEntry>> localFallback = new ConcurrentHashMap<>();
+    private final Map<String, ArrayDeque<ChatHistoryEntry>> localFallback = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true));
 
     public ChatHistoryService(ObjectMapper objectMapper, ChatHistoryEntryRepository repository) {
         this.objectMapper = objectMapper;
@@ -64,8 +82,8 @@ public class ChatHistoryService {
         try {
             return repository.countBySessionId(sessionId) > 0;
         } catch (DataAccessException e) {
-            List<ChatHistoryEntry> local = localFallback.get(sessionId);
-            return local != null && !local.isEmpty();
+            List<ChatHistoryEntry> local = getLocalEntries(sessionId);
+            return !local.isEmpty();
         }
     }
 
@@ -90,8 +108,7 @@ public class ChatHistoryService {
             }
             return new ChatHistoryResponse(sessionId, dedupeHistory(entries));
         } catch (DataAccessException e) {
-            List<ChatHistoryEntry> local = localFallback.get(sessionId);
-            List<ChatHistoryEntry> safe = local == null ? Collections.emptyList() : new ArrayList<>(local);
+            List<ChatHistoryEntry> safe = getLocalEntries(sessionId);
             safe.sort((a, b) -> {
                 Instant ia = a.getCreatedAt();
                 Instant ib = b.getCreatedAt();
@@ -170,8 +187,7 @@ public class ChatHistoryService {
             Instant nextBefore = entries.isEmpty() ? null : entries.get(0).getCreatedAt();
             return new ChatHistoryPageResponse(sid, entries, hasMore, nextBefore);
         } catch (DataAccessException e) {
-            List<ChatHistoryEntry> local = localFallback.get(sid);
-            List<ChatHistoryEntry> safe = local == null ? Collections.emptyList() : new ArrayList<>(local);
+            List<ChatHistoryEntry> safe = getLocalEntries(sid);
             safe.sort((a, b) -> {
                 Instant ia = a.getCreatedAt();
                 Instant ib = b.getCreatedAt();
@@ -345,11 +361,7 @@ public class ChatHistoryService {
                 chatSessionService.touch(userId, entry.getSessionId(), entry.getCreatedAt());
             }
         } catch (DataAccessException e) {
-            localFallback.compute(entry.getSessionId(), (k, v) -> {
-                List<ChatHistoryEntry> list = v == null ? new ArrayList<>() : new ArrayList<>(v);
-                list.add(entry);
-                return list;
-            });
+            appendToLocal(entry.getSessionId(), entry);
         }
     }
 
@@ -477,5 +489,172 @@ public class ChatHistoryService {
         doc.setPayload(entry.getPayload());
         doc.setCreatedAt(entry.getCreatedAt() != null ? entry.getCreatedAt() : Instant.now());
         return doc;
+    }
+
+    @Override
+    public void add(String conversationId, List<Message> messages) {
+        if (!memoryWriteThrough) {
+            return;
+        }
+        if (conversationId == null || conversationId.isBlank() || messages == null || messages.isEmpty()) {
+            return;
+        }
+        Instant base = Instant.now();
+        for (int i = 0; i < messages.size(); i++) {
+            Message message = messages.get(i);
+            if (message == null) {
+                continue;
+            }
+            String role;
+            if (message instanceof UserMessage) {
+                role = "user";
+            } else if (message instanceof AssistantMessage) {
+                role = "ai";
+            } else {
+                continue;
+            }
+            String text = message.getText() != null ? message.getText() : "";
+            if (text.isBlank()) {
+                continue;
+            }
+            ChatHistoryEntry entry = new ChatHistoryEntry();
+            entry.setId(UUID.randomUUID().toString());
+            entry.setSessionId(conversationId);
+            entry.setUserId("");
+            entry.setRole(role);
+            entry.setKind("text");
+            entry.setText(text);
+            entry.setPayload(Collections.emptyMap());
+            entry.setCreatedAt(base.plusMillis(i));
+
+            try {
+                repository.save(toDoc(entry));
+            } catch (DataAccessException e) {
+                appendToLocal(conversationId, entry);
+            }
+        }
+    }
+
+    @Override
+    public List<Message> get(String conversationId, int lastN) {
+        if (conversationId == null || conversationId.isBlank() || lastN <= 0) {
+            return Collections.emptyList();
+        }
+        try {
+            int querySize = Math.min(200, Math.max(lastN * 4, lastN));
+            List<ChatHistoryEntryDocument> docs = repository.findBySessionIdOrderByCreatedAtDesc(conversationId, PageRequest.of(0, querySize));
+            if (docs == null || docs.isEmpty()) {
+                return Collections.emptyList();
+            }
+            List<Message> result = new ArrayList<>(lastN);
+            for (int i = docs.size() - 1; i >= 0; i--) {
+                ChatHistoryEntryDocument doc = docs.get(i);
+                if (doc == null) {
+                    continue;
+                }
+                String kind = doc.getKind() != null ? doc.getKind().trim() : "";
+                if (!"text".equalsIgnoreCase(kind)) {
+                    continue;
+                }
+                String role = doc.getRole() != null ? doc.getRole().trim() : "";
+                String text = doc.getText() != null ? doc.getText() : "";
+                if (text.isBlank()) {
+                    continue;
+                }
+                if ("user".equalsIgnoreCase(role)) {
+                    result.add(new UserMessage(text));
+                } else if ("ai".equalsIgnoreCase(role) || "assistant".equalsIgnoreCase(role)) {
+                    result.add(new AssistantMessage(text));
+                }
+            }
+            if (result.size() <= lastN) {
+                return result;
+            }
+            return result.subList(result.size() - lastN, result.size());
+        } catch (DataAccessException e) {
+            List<ChatHistoryEntry> local = getLocalEntries(conversationId);
+            if (local.isEmpty()) {
+                return Collections.emptyList();
+            }
+            List<Message> result = new ArrayList<>(lastN);
+            for (ChatHistoryEntry entry : local) {
+                if (entry == null) {
+                    continue;
+                }
+                String kind = entry.getKind() != null ? entry.getKind().trim() : "";
+                if (!"text".equalsIgnoreCase(kind)) {
+                    continue;
+                }
+                String role = entry.getRole() != null ? entry.getRole().trim() : "";
+                String text = entry.getText() != null ? entry.getText() : "";
+                if (text.isBlank()) {
+                    continue;
+                }
+                if ("user".equalsIgnoreCase(role)) {
+                    result.add(new UserMessage(text));
+                } else if ("ai".equalsIgnoreCase(role) || "assistant".equalsIgnoreCase(role)) {
+                    result.add(new AssistantMessage(text));
+                }
+            }
+            if (result.size() <= lastN) {
+                return result;
+            }
+            return result.subList(result.size() - lastN, result.size());
+        }
+    }
+
+    @Override
+    public void clear(String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) {
+            return;
+        }
+        try {
+            repository.deleteBySessionId(conversationId);
+        } catch (DataAccessException ignored) {
+        }
+        if (fallbackEnabled) {
+            localFallback.remove(conversationId);
+        }
+    }
+
+    private List<ChatHistoryEntry> getLocalEntries(String sessionId) {
+        if (!fallbackEnabled) {
+            return Collections.emptyList();
+        }
+        ArrayDeque<ChatHistoryEntry> deque = localFallback.get(sessionId);
+        if (deque == null || deque.isEmpty()) {
+            return Collections.emptyList();
+        }
+        return new ArrayList<>(deque);
+    }
+
+    private void appendToLocal(String sessionId, ChatHistoryEntry entry) {
+        if (!fallbackEnabled) {
+            return;
+        }
+        if (sessionId == null || sessionId.isBlank() || entry == null) {
+            return;
+        }
+        int maxSessions = Math.max(1, fallbackMaxSessions);
+        int maxEntries = Math.max(1, fallbackMaxEntriesPerSession);
+        synchronized (localFallback) {
+            ArrayDeque<ChatHistoryEntry> deque = localFallback.get(sessionId);
+            if (deque == null) {
+                deque = new ArrayDeque<>();
+                localFallback.put(sessionId, deque);
+            }
+            deque.addLast(entry);
+            while (deque.size() > maxEntries) {
+                deque.pollFirst();
+            }
+            while (localFallback.size() > maxSessions) {
+                Iterator<String> it = localFallback.keySet().iterator();
+                if (!it.hasNext()) {
+                    break;
+                }
+                it.next();
+                it.remove();
+            }
+        }
     }
 }

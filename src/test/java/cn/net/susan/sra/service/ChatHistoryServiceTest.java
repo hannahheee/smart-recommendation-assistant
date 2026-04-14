@@ -8,8 +8,13 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.lang.reflect.Field;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.ai.chat.messages.AssistantMessage;
+import org.springframework.ai.chat.messages.Message;
+import org.springframework.ai.chat.messages.UserMessage;
+import org.springframework.dao.DataAccessResourceFailureException;
 import org.springframework.data.domain.Pageable;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -18,12 +23,23 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.when;
 /**
  * 业务服务：ChatHistoryServiceTest
  */
 
 class ChatHistoryServiceTest {
+
+    private void enableMemoryWriteThrough(ChatHistoryService service) {
+        try {
+            Field f = ChatHistoryService.class.getDeclaredField("memoryWriteThrough");
+            f.setAccessible(true);
+            f.set(service, true);
+        } catch (ReflectiveOperationException e) {
+            throw new RuntimeException(e);
+        }
+    }
 
     @Test
     void getHistory_shouldDedupeAdjacentEntries_whenSameRoleKindTextAndPayload() {
@@ -197,5 +213,79 @@ class ChatHistoryServiceTest {
         assertEquals(1, page.getEntries().size());
         assertEquals(false, page.isHasMore());
         assertEquals(Instant.parse("2026-03-22T00:00:00Z"), page.getNextBeforeCreatedAt());
+    }
+
+    @Test
+    void add_shouldPersistUserAndAssistantTextMessages_whenCalled() {
+        ChatHistoryEntryRepository repository = mock(ChatHistoryEntryRepository.class);
+        ChatHistoryService service = new ChatHistoryService(new ObjectMapper(), repository);
+        enableMemoryWriteThrough(service);
+
+        List<Message> messages = List.of(new UserMessage("hi"), new AssistantMessage("hello"));
+        service.add("sid-1", messages);
+
+        ArgumentCaptor<ChatHistoryEntryDocument> captor = ArgumentCaptor.forClass(ChatHistoryEntryDocument.class);
+        verify(repository, times(2)).save(captor.capture());
+        assertEquals("sid-1", captor.getAllValues().get(0).getSessionId());
+        assertEquals("user", captor.getAllValues().get(0).getRole());
+        assertEquals("hi", captor.getAllValues().get(0).getText());
+        assertEquals("sid-1", captor.getAllValues().get(1).getSessionId());
+        assertEquals("ai", captor.getAllValues().get(1).getRole());
+        assertEquals("hello", captor.getAllValues().get(1).getText());
+    }
+
+    @Test
+    void get_shouldReturnLastNTextMessagesInChronologicalOrder_whenRepositoryHasMore() {
+        ChatHistoryEntryRepository repository = mock(ChatHistoryEntryRepository.class);
+        ChatHistoryService service = new ChatHistoryService(new ObjectMapper(), repository);
+
+        ChatHistoryEntryDocument u1 = new ChatHistoryEntryDocument();
+        u1.setId("u1");
+        u1.setSessionId("sid-1");
+        u1.setRole("user");
+        u1.setKind("text");
+        u1.setText("a");
+        u1.setCreatedAt(Instant.parse("2026-03-22T00:00:00Z"));
+
+        ChatHistoryEntryDocument a1 = new ChatHistoryEntryDocument();
+        a1.setId("a1");
+        a1.setSessionId("sid-1");
+        a1.setRole("ai");
+        a1.setKind("text");
+        a1.setText("b");
+        a1.setCreatedAt(Instant.parse("2026-03-22T00:00:01Z"));
+
+        ChatHistoryEntryDocument u2 = new ChatHistoryEntryDocument();
+        u2.setId("u2");
+        u2.setSessionId("sid-1");
+        u2.setRole("user");
+        u2.setKind("text");
+        u2.setText("c");
+        u2.setCreatedAt(Instant.parse("2026-03-22T00:00:02Z"));
+
+        when(repository.findBySessionIdOrderByCreatedAtDesc(eq("sid-1"), any(Pageable.class)))
+                .thenReturn(List.of(u2, a1, u1));
+
+        List<Message> out = service.get("sid-1", 2);
+        assertEquals(2, out.size());
+        assertEquals("b", out.get(0).getText());
+        assertEquals("c", out.get(1).getText());
+    }
+
+    @Test
+    void clear_shouldRemoveLocalFallback_whenDatabaseUnavailable() {
+        ChatHistoryEntryRepository repository = mock(ChatHistoryEntryRepository.class);
+        ChatHistoryService service = new ChatHistoryService(new ObjectMapper(), repository);
+        enableMemoryWriteThrough(service);
+
+        when(repository.save(any(ChatHistoryEntryDocument.class))).thenThrow(new DataAccessResourceFailureException("down"));
+        when(repository.findBySessionIdOrderByCreatedAtDesc(eq("sid-1"), any(Pageable.class)))
+                .thenThrow(new DataAccessResourceFailureException("down"));
+
+        service.add("sid-1", List.of(new UserMessage("hi"), new AssistantMessage("hello")));
+        assertEquals(2, service.get("sid-1", 10).size());
+
+        service.clear("sid-1");
+        assertEquals(0, service.get("sid-1", 10).size());
     }
 }

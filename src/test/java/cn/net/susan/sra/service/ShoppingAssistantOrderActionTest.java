@@ -15,6 +15,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.vectorstore.VectorStore;
+import org.springframework.core.env.Environment;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.never;
@@ -49,9 +50,21 @@ class ShoppingAssistantOrderActionTest {
     @Mock
     private OrderTools orderTools;
 
+    @Mock
+    private ChatSessionService chatSessionService;
+
+    @Mock
+    private ChatHistoryService chatHistoryService;
+
+    @Mock
+    private Environment environment;
+
+    @Mock
+    private ShoppingAgentService shoppingAgentService;
+
     @Test
     void handleOrderAction_shouldSubmitByKeyword_whenSelectionEmptyAndKeywordMatches() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO item = new ShoppingCartProductDTO();
         item.setId(10L);
@@ -77,7 +90,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldSubmitAll_whenUserSaysAllCartItems() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
 
         ShoppingCartProductDTO item1 = new ShoppingCartProductDTO();
         item1.setId(10L);
@@ -104,7 +117,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldCancelOrder_whenUserAsksCancelWithOrderNo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
         when(orderTools.cancelOrderDetailed(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
         String answer = service.handleOrderAction(1L, "取消订单 ORDER123");
@@ -116,7 +129,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldReceiveOrder_whenUserAsksReceiveWithOrderNo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
         when(orderTools.receiveOrderDetailed(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
         String answer = service.handleOrderAction(1L, "确认收货 订单 ORDER123");
@@ -128,7 +141,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldAskForOrderNo_whenUserAsksReceiveWithoutOrderNo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
 
         String answer = service.handleOrderAction(1L, "确认收货");
 
@@ -138,7 +151,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldApplyAfterSale_whenUserAsksReturnWithOrderNo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
         when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "RETURN_REFUND", "不想要了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
         String answer = service.handleOrderAction(1L, "申请退货 订单 ORDER123 原因：不想要了");
@@ -150,7 +163,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldApplyOnlyRefund_whenUserAsksRefundWithOrderNo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
         when(orderTools.applyAfterSaleDetailed(1L, "ORDER123", "ONLY_REFUND", "商品降价了")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
         String answer = service.handleOrderAction(1L, "申请退款 订单 ORDER123 原因：商品降价了");
@@ -162,7 +175,7 @@ class ShoppingAssistantOrderActionTest {
 
     @Test
     void handleOrderAction_shouldAskForOrderNo_whenUserAsksAfterSaleWithoutOrderNo() {
-        ShoppingAssistantService service = new ShoppingAssistantService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools);
+        ShoppingAssistantService service = new ShoppingAssistantService(shoppingAgentService, productTools, cartTools, orderTools);
 
         String answer = service.handleOrderAction(1L, "申请退款");
 
