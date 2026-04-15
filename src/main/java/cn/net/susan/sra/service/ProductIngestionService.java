@@ -45,7 +45,11 @@ public class ProductIngestionService {
     @Async
     public void ingestProducts() {
         log.info("开始商品数据同步...");
-        ingestHelpDocuments();
+        try {
+            ingestHelpDocuments();
+        } catch (Exception e) {
+            log.warn("同步帮助文档时发生错误", e);
+        }
         int pageNo = 1;
         int pageSize = 50;
 
