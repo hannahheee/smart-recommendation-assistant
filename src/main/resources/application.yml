@@ -85,6 +85,7 @@ sra:
     embedding:
       provider: ${SRA_AI_EMBEDDING_PROVIDER:dashscope}
     rag:
+      debug: true
       splitter:
         chunk-size: ${SRA_RAG_SPLITTER_CHUNK_SIZE:512}
         max-num-chunks: ${SRA_RAG_SPLITTER_MAX_NUM_CHUNKS:2000}

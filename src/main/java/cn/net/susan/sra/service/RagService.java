@@ -4,6 +4,7 @@ import cn.net.susan.sra.domain.ChatSession;
 import java.util.ArrayList;
 import java.util.List;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -22,6 +23,7 @@ import org.springframework.stereotype.Service;
  */
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class RagService {
 
     private static final List<String> DEFAULT_KEYBOARD_TOP5 = List.of(
@@ -39,6 +41,7 @@ public class RagService {
     private static final int DEFAULT_CHAT_TOP_K = 6;
     private static final int DEFAULT_CHAT_CONTEXT_TOP_K = 5;
     private static final double DEFAULT_CHAT_SIMILARITY_THRESHOLD = -1;
+    private static final int DEBUG_QUERY_PREVIEW_LEN = 200;
 
     /**
      * 面向“程序员键盘”场景执行多路召回，输出 Top5 商品名称。
@@ -115,7 +118,15 @@ public class RagService {
         } else {
             builder = builder.similarityThreshold(threshold);
         }
-        return builder.build();
+        SearchRequest request = builder.build();
+        if (isRagDebugEnabled()) {
+            log.info("rag.search.request scene={}, topK={}, threshold={}, queryPreview={}",
+                    s,
+                    Math.max(1, topK),
+                    threshold,
+                    preview(query, DEBUG_QUERY_PREVIEW_LEN));
+        }
+        return request;
     }
 
     /**
@@ -130,12 +141,21 @@ public class RagService {
         SearchRequest request = buildChatSearchRequest(userMessage, session, scene);
         List<Document> docs = vectorStore.similaritySearch(request);
         if (docs == null || docs.isEmpty()) {
+            if (isRagDebugEnabled()) {
+                log.info("rag.search.empty scene={}, topK={}", scene != null ? scene.trim() : "chat", request != null ? request.getTopK() : null);
+            }
             return "";
         }
         int contextTopK = parseInt(
                 environment.getProperty("sra.ai.rag.prompt-context-top-k"),
                 DEFAULT_CHAT_CONTEXT_TOP_K
         );
+        if (isRagDebugEnabled()) {
+            log.info("rag.search.hit scene={}, retrieved={}, promptContextTopK={}",
+                    scene != null ? scene.trim() : "chat",
+                    docs.size(),
+                    Math.max(1, contextTopK));
+        }
         int limit = Math.max(1, contextTopK);
         StringBuilder sb = new StringBuilder();
         int count = 0;
@@ -150,6 +170,26 @@ public class RagService {
             }
         }
         return sb.toString().trim();
+    }
+
+    private boolean isRagDebugEnabled() {
+        try {
+            String raw = environment.getProperty("sra.ai.rag.debug");
+            return raw != null && ("true".equalsIgnoreCase(raw.trim()) || "1".equals(raw.trim()));
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private String preview(String s, int maxLen) {
+        if (s == null) {
+            return "";
+        }
+        String t = s.replaceAll("\\s+", " ").trim();
+        if (t.length() <= maxLen) {
+            return t;
+        }
+        return t.substring(0, Math.max(0, maxLen)) + "...";
     }
 
     private List<String> retrieveTopProductNames(
