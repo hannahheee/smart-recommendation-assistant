@@ -21,6 +21,7 @@ import org.springframework.core.env.Environment;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -56,7 +57,7 @@ class ShoppingAssistantServiceTest {
     private ChatSessionService chatSessionService;
 
     @Mock
-    private ChatHistoryService chatHistoryService;
+    private MemoryService memoryService;
 
     @Mock
     private Environment environment;
@@ -75,7 +76,8 @@ class ShoppingAssistantServiceTest {
     @BeforeEach
     void setUp() {
         UserContextHolder.set(UserContext.builder().userId(1L).build());
-        shoppingAgentService = new ShoppingAgentService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools, chatSessionService, chatHistoryService, environment);
+        when(memoryService.applyMemory(any(ChatClient.ChatClientRequestSpec.class), nullable(String.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        shoppingAgentService = new ShoppingAgentService(chatClientBuilder, vectorStore, ragService, promptService, productTools, cartTools, orderTools, chatSessionService, memoryService, environment);
     }
 
     @AfterEach

@@ -4,9 +4,14 @@ import cn.net.susan.sra.client.api.MallProductClient;
 import cn.net.susan.sra.client.dto.ProductDTO;
 import cn.net.susan.sra.client.dto.ProductSearchConditionDTO;
 import cn.net.susan.sra.client.dto.ResponsePageEntity;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+import cn.net.susan.sra.reader.CmsDocumentReader;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.document.Document;
+import org.springframework.ai.transformer.splitter.TextSplitter;
 import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
@@ -15,7 +20,6 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
-import java.util.stream.Collectors;
 
 /**
  * 商品数据同步服务
@@ -28,25 +32,28 @@ public class ProductIngestionService {
 
     private final MallProductClient mallProductClient;
     private final VectorStore vectorStore;
-
+    private final CmsDocumentReader cmsDocumentReader;
+    private final TextSplitter ragTextSplitter;
 
     /**
      * 执行全量商品数据同步
      * 1. 分页从商品服务拉取数据
-     * 2. 转换为文档对象
-     * 3. 存入向量数据库
+     * 2. 从CMS读取商品详情/评价摘要/帮助文档
+     * 3. 使用TokenTextSplitter切片
+     * 4. 存入向量数据库（PGVector）
      */
     @Async
     public void ingestProducts() {
         log.info("开始商品数据同步...");
+        ingestHelpDocuments();
         int pageNo = 1;
         int pageSize = 50;
-        
+
         while (true) {
             ProductSearchConditionDTO condition = new ProductSearchConditionDTO();
             condition.setPageNo(pageNo);
             condition.setPageSize(pageSize);
-            
+
             try {
                 // 调用远程服务分页查询商品
                 ResponsePageEntity<ProductDTO> response = mallProductClient.searchByPage(condition);
@@ -54,24 +61,24 @@ public class ProductIngestionService {
                     log.info("无数据可同步...");
                     break;
                 }
-                
+
                 List<ProductDTO> products = response.getList();
-                
-                // 转换为向量文档
-                List<Document> documents = products.stream()
-                        .map(this::toDocument)
-                        .collect(Collectors.toList());
+
+                // 读取CMS文档并按 token 切片
+                List<Document> documents = toChunkedDocuments(products);
                 log.info("开始同步 {} 个商品 (第 {} 页)", documents.size(), pageNo);
                 // 写入向量数据库
-                vectorStore.add(documents);
+                if (!documents.isEmpty()) {
+                    vectorStore.add(documents);
+                }
                 log.info("已同步 {} 个商品 (第 {} 页)", documents.size(), pageNo);
-                
+
                 // 判断是否最后一页
                 if (response.getList().size() < pageSize) {
                     break;
                 }
                 pageNo++;
-                
+
             } catch (Exception e) {
                 log.error("同步商品数据时发生错误", e);
                 break;
@@ -80,14 +87,42 @@ public class ProductIngestionService {
         log.info("商品数据同步完成。");
     }
 
+    private void ingestHelpDocuments() {
+        List<Document> helpDocuments = cmsDocumentReader.readHelpDocuments();
+        if (helpDocuments.isEmpty()) {
+            return;
+        }
+        List<Document> chunks = ragTextSplitter.apply(helpDocuments);
+        if (chunks.isEmpty()) {
+            return;
+        }
+        vectorStore.add(chunks);
+        log.info("已同步 {} 个帮助文档切片", chunks.size());
+    }
+
+    private List<Document> toChunkedDocuments(List<ProductDTO> products) {
+        if (products == null || products.isEmpty()) {
+            return List.of();
+        }
+        List<Document> rawDocuments = new ArrayList<>();
+        for (ProductDTO product : products) {
+            rawDocuments.add(buildProductOverviewDocument(product));
+            rawDocuments.addAll(cmsDocumentReader.readProductDocuments(product));
+        }
+        if (rawDocuments.isEmpty()) {
+            return List.of();
+        }
+        return ragTextSplitter.apply(rawDocuments);
+    }
+
     /**
-     * 将商品DTO转换为向量文档
+     * 将商品DTO转换为概览文档
      * 构建包含商品关键信息的文本描述，用于语义搜索
      *
      * @param product 商品DTO
      * @return 向量文档对象
      */
-    private Document toDocument(ProductDTO product) {
+    private Document buildProductOverviewDocument(ProductDTO product) {
         Integer remainQuantity = product.getRemainQuantity();
         if (remainQuantity == null) {
             remainQuantity = 0;
@@ -120,7 +155,7 @@ public class ProductIngestionService {
         // 使用商品ID生成UUID作为Document ID，确保多次同步时的幂等性
         String id;
         if (product.getId() != null) {
-            id = UUID.nameUUIDFromBytes(String.valueOf(product.getId()).getBytes()).toString();
+            id = UUID.nameUUIDFromBytes(("product-overview:" + product.getId()).getBytes(StandardCharsets.UTF_8)).toString();
         } else {
             id = UUID.randomUUID().toString();
         }

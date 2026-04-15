@@ -1,6 +1,5 @@
 package cn.net.susan.sra.service;
 
-import cn.net.susan.sra.memory.ChatHistoryEntryRepository;
 import cn.net.susan.sra.memory.ChatSessionDocument;
 import cn.net.susan.sra.memory.ChatSessionRepository;
 import java.time.Instant;
@@ -17,8 +16,8 @@ class ChatSessionServiceAutoTitleTest {
     @Test
     void should_update_title_when_default_title_and_first_user_message_present() {
         ChatSessionRepository repo = Mockito.mock(ChatSessionRepository.class);
-        ChatHistoryEntryRepository historyRepo = Mockito.mock(ChatHistoryEntryRepository.class);
-        ChatSessionService service = new ChatSessionService(repo, historyRepo);
+        MemoryService memoryService = Mockito.mock(MemoryService.class);
+        ChatSessionService service = new ChatSessionService(repo, memoryService);
 
         ChatSessionDocument doc = new ChatSessionDocument();
         doc.setId("sid-1");

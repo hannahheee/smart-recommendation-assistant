@@ -15,6 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -26,35 +27,36 @@ class OrderToolsTest {
 
     @Mock
     private OrderService orderService;
+    @Mock
+    private CartSelectionService cartSelectionService;
 
     @Test
     void submitOrderFromSelectedCartItemsDetailed_shouldFail_whenNoSelection() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+        when(cartSelectionService.getSelection(1L)).thenReturn(List.of());
 
         ApiResponse<String> resp = orderTools.submitOrderFromSelectedCartItemsDetailed(1L);
 
         assertFalse(resp.isSuccess());
         assertEquals("EMPTY_CART_SELECTION", resp.getCode());
+        verify(cartSelectionService, never()).clearSelection(1L);
     }
 
     @Test
     void submitOrderFromSelectedCartItemsDetailed_shouldClearSelection_whenSubmitSuccess() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
-        cartSelectionService.saveSelection(1L, List.of("10", "11"));
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
+        when(cartSelectionService.getSelection(1L)).thenReturn(List.of("10", "11"));
         when(orderService.submitOrder(eq(1L), any())).thenReturn(ApiResponse.ok("ORDER_NO"));
 
         ApiResponse<String> resp = orderTools.submitOrderFromSelectedCartItemsDetailed(1L);
 
         assertTrue(resp.isSuccess());
-        assertTrue(cartSelectionService.getSelection(1L).isEmpty());
+        verify(cartSelectionService).clearSelection(1L);
         verify(orderService).submitOrder(eq(1L), eq(List.of("10", "11")));
     }
 
     @Test
     void cancelOrderDetailed_shouldDelegateToService() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
         when(orderService.cancelOrder(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
@@ -66,7 +68,6 @@ class OrderToolsTest {
 
     @Test
     void receiveOrderDetailed_shouldDelegateToService() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
         when(orderService.receiveOrder(1L, "ORDER123")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
@@ -78,7 +79,6 @@ class OrderToolsTest {
 
     @Test
     void applyAfterSaleDetailed_shouldDelegateToService() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
         when(orderService.applyAfterSale(1L, "ORDER123", "不想要了", "RETURN_REFUND")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 
@@ -90,7 +90,6 @@ class OrderToolsTest {
 
     @Test
     void checkOrderEligibleForReturnDetailed_shouldReturnTrue_whenQualityIssue() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
 
         ApiResponse<Object> resp = orderTools.checkOrderEligibleForReturnDetailed(1L, "ORDER123", "QUALITY_ISSUE");
@@ -101,7 +100,6 @@ class OrderToolsTest {
 
     @Test
     void checkOrderEligibleForReturnDetailed_shouldReturnFalse_whenNotQualityIssue() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
 
         ApiResponse<Object> resp = orderTools.checkOrderEligibleForReturnDetailed(1L, "ORDER123", "USER_REASON");
@@ -112,7 +110,6 @@ class OrderToolsTest {
 
     @Test
     void submitReturnRequestDetailed_shouldDelegateToService_whenQualityIssue() {
-        CartSelectionService cartSelectionService = new CartSelectionService();
         OrderTools orderTools = new OrderTools(orderService, cartSelectionService);
         when(orderService.applyAfterSale(1L, "ORDER123", "杂音", "RETURN_REFUND")).thenReturn(ApiResponse.ok(Map.of("ok", true)));
 

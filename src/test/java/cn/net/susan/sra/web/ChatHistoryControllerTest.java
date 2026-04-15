@@ -4,7 +4,7 @@ import cn.net.susan.sra.domain.ChatHistoryAppendRequest;
 import cn.net.susan.sra.domain.ChatHistoryPageResponse;
 import cn.net.susan.sra.domain.ChatHistoryEntry;
 import cn.net.susan.sra.domain.ChatHistoryResponse;
-import cn.net.susan.sra.service.ChatHistoryService;
+import cn.net.susan.sra.service.MemoryService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Instant;
 import java.util.List;
@@ -34,7 +34,7 @@ class ChatHistoryControllerTest {
     private ObjectMapper objectMapper;
 
     @MockBean
-    private ChatHistoryService chatHistoryService;
+    private MemoryService memoryService;
 
     @Test
     void should_get_history_by_sessionId() throws Exception {
@@ -45,7 +45,7 @@ class ChatHistoryControllerTest {
         e.setKind("text");
         e.setText("你好");
         e.setCreatedAt(Instant.parse("2026-03-17T00:00:00Z"));
-        Mockito.when(chatHistoryService.getHistory("sid-123"))
+        Mockito.when(memoryService.getHistory("sid-123"))
                 .thenReturn(new ChatHistoryResponse("sid-123", List.of(e)));
 
         mockMvc.perform(get("/api/assistant/history")
@@ -70,7 +70,7 @@ class ChatHistoryControllerTest {
         e.setCreatedAt(Instant.parse("2026-03-17T00:00:00Z"));
 
         Instant cursor = Instant.parse("2026-03-18T00:00:00Z");
-        Mockito.when(chatHistoryService.getHistoryPage("sid-123", 20, cursor))
+        Mockito.when(memoryService.getHistoryPage("sid-123", 20, cursor))
                 .thenReturn(new ChatHistoryPageResponse(
                         "sid-123",
                         List.of(e),
@@ -107,6 +107,6 @@ class ChatHistoryControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
                 .andExpect(jsonPath("$.data.stored").value(true));
-        Mockito.verify(chatHistoryService).appendClientSnapshot(Mockito.any(ChatHistoryAppendRequest.class), Mockito.eq("1"));
+        Mockito.verify(memoryService).appendClientSnapshot(Mockito.any(ChatHistoryAppendRequest.class), Mockito.eq("1"));
     }
 }

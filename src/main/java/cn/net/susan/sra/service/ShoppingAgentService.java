@@ -17,8 +17,6 @@ import java.util.regex.Pattern;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
-import org.springframework.ai.chat.client.advisor.AbstractChatMemoryAdvisor;
-import org.springframework.ai.chat.client.advisor.MessageChatMemoryAdvisor;
 import org.springframework.ai.chat.client.advisor.QuestionAnswerAdvisor;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -28,9 +26,11 @@ import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 /**
- * 智能导购 Agent 服务
+ * 智能导购 Agent 编排服务。
  *
- * 统一编排 Prompt / Memory / Model / RAG / Tools，并输出面向上层的对话结果。
+ * <p>该类是对话链路的主入口，统一串联：
+ * Prompt 组装、记忆注入、模型参数选择、RAG 检索增强、工具调用能力选择（本地/MCP）。
+ * 设计目标是在不侵入下游工具实现的前提下，保证对话行为可配置、可扩展、可回溯。
  */
 @Service
 @RequiredArgsConstructor
@@ -47,7 +47,7 @@ public class ShoppingAgentService {
     private final CartTools cartTools;
     private final OrderTools orderTools;
     private final ChatSessionService chatSessionService;
-    private final ChatHistoryService chatHistoryService;
+    private final MemoryService memoryService;
     private final Environment environment;
 
     @Autowired(required = false)
@@ -64,14 +64,11 @@ public class ShoppingAgentService {
     @Value("${sra.mcp.order.enabled:false}")
     private boolean mcpOrderEnabled;
 
-    @Value("${sra.ai.memory.retrieve-size:20}")
-    private int memoryRetrieveSize;
-
     /**
-     * 执行一次对话生成。
+     * 执行一次对话生成并返回最终回复。
      *
      * @param request 聊天请求（包含用户消息、会话ID与场景）
-     * @return 模型输出文本
+     * @return 对话结果文本；当命中特定业务捷径（如退货/评价场景）时可能直接返回业务处理结果
      */
     public String chat(ChatRequest request) {
         String message = request != null ? request.getMessage() : null;
@@ -102,9 +99,10 @@ public class ShoppingAgentService {
 
         ChatClient chatClient = buildChatClient(systemPrompt);
         String finalPrompt = promptService.buildToolAwarePrompt(promptMessage);
+        finalPrompt = applyRagPromptContextIfNeeded(finalPrompt, promptMessage, message, session, scene);
 
         ChatClient.ChatClientRequestSpec spec = chatClient.prompt().user(finalPrompt);
-        spec = applyMemory(spec, sessionId);
+        spec = memoryService.applyMemory(spec, sessionId);
         spec = applyModelOptions(spec, scene);
         spec = applyRagAdvisorIfNeeded(spec, promptMessage, message, session, scene);
 
@@ -113,6 +111,12 @@ public class ShoppingAgentService {
         return content;
     }
 
+    /**
+     * 根据会话 ID 解析会话对象。
+     *
+     * @param sessionId 会话 ID
+     * @return 会话对象；不存在或入参为空时返回 null
+     */
     private ChatSession resolveSession(String sessionId) {
         if (sessionId == null || sessionId.isBlank()) {
             return null;
@@ -120,6 +124,12 @@ public class ShoppingAgentService {
         return chatSessionService.findSession(sessionId).orElse(null);
     }
 
+    /**
+     * 构建 ChatClient，并注入当前可用工具与系统提示词。
+     *
+     * @param systemPrompt 系统提示词
+     * @return ChatClient 实例
+     */
     private ChatClient buildChatClient(String systemPrompt) {
         ChatClient.Builder builder = chatClientBuilder.defaultTools(
                 currentProductToolForChatClient(),
@@ -132,17 +142,13 @@ public class ShoppingAgentService {
         return builder.build();
     }
 
-    private ChatClient.ChatClientRequestSpec applyMemory(ChatClient.ChatClientRequestSpec spec, String sessionId) {
-        if (spec == null || sessionId == null || sessionId.isBlank()) {
-            return spec;
-        }
-        MessageChatMemoryAdvisor memoryAdvisor = MessageChatMemoryAdvisor.builder(chatHistoryService).build();
-        spec = spec.advisors(memoryAdvisor);
-        spec = spec.advisors(a -> a.param(AbstractChatMemoryAdvisor.CHAT_MEMORY_CONVERSATION_ID_KEY, sessionId)
-                .param(AbstractChatMemoryAdvisor.CHAT_MEMORY_RETRIEVE_SIZE_KEY, memoryRetrieveSize));
-        return spec;
-    }
-
+    /**
+     * 按场景绑定模型参数（当前为 DashScope 模型选择）。
+     *
+     * @param spec  请求规格
+     * @param scene 业务场景
+     * @return 注入模型参数后的请求规格
+     */
     private ChatClient.ChatClientRequestSpec applyModelOptions(ChatClient.ChatClientRequestSpec spec, String scene) {
         if (spec == null) {
             return null;
@@ -154,6 +160,16 @@ public class ShoppingAgentService {
         return spec.options(options);
     }
 
+    /**
+     * 按需注入 QuestionAnswerAdvisor，提供向量检索增强能力。
+     *
+     * @param spec         请求规格
+     * @param promptMessage 构造后的用户提示词
+     * @param rawMessage   用户原始输入
+     * @param session      会话上下文
+     * @param scene        场景
+     * @return 注入 RAG Advisor 后的请求规格
+     */
     private ChatClient.ChatClientRequestSpec applyRagAdvisorIfNeeded(
             ChatClient.ChatClientRequestSpec spec,
             String promptMessage,
@@ -171,6 +187,48 @@ public class ShoppingAgentService {
         return spec.advisors(new QuestionAnswerAdvisor(vectorStore, searchRequest));
     }
 
+    /**
+     * 按需将 Top-K 检索片段显式拼接到 Prompt 中。
+     *
+     * <p>该策略用于在模型侧明确给出证据上下文，降低幻觉概率；
+     * 对于“必须走工具调用”的流程，保持跳过以避免干扰结构化指令。
+     *
+     * @param finalPrompt  当前提示词
+     * @param promptMessage 构造后的用户提示词
+     * @param rawMessage   用户原始输入
+     * @param session      会话上下文
+     * @param scene        场景
+     * @return 可能被增强后的提示词
+     */
+    private String applyRagPromptContextIfNeeded(
+            String finalPrompt,
+            String promptMessage,
+            String rawMessage,
+            ChatSession session,
+            String scene
+    ) {
+        if (finalPrompt == null || finalPrompt.isBlank()) {
+            return finalPrompt;
+        }
+        if (promptService.shouldSkipRagAdvisorForToolFlow(promptMessage)) {
+            return finalPrompt;
+        }
+        String ragContext = ragService.buildPromptContext(rawMessage, session, scene);
+        if (ragContext == null || ragContext.isBlank()) {
+            return finalPrompt;
+        }
+        return finalPrompt
+                + "\n\n# 检索上下文\n"
+                + ragContext
+                + "\n\n请优先依据以上检索片段回答；若信息不足，请明确说明不确定。";
+    }
+
+    /**
+     * 按场景读取模型名并构建 DashScope 选项。
+     *
+     * @param scene 业务场景
+     * @return DashScopeChatOptions；未配置时返回 null
+     */
     private DashScopeChatOptions resolveDashScopeOptions(String scene) {
         String s = scene != null ? scene.trim().toLowerCase() : "";
         if (s.isBlank()) {
@@ -308,4 +366,3 @@ public class ShoppingAgentService {
         return s.substring(0, 80) + "...";
     }
 }
-

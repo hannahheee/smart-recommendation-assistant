@@ -3,7 +3,6 @@ package cn.net.susan.sra.service;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.domain.ChatSession;
 import cn.net.susan.sra.domain.ChatSessionInfo;
-import cn.net.susan.sra.memory.ChatHistoryEntryRepository;
 import cn.net.susan.sra.memory.ChatSessionDocument;
 import cn.net.susan.sra.memory.ChatSessionRepository;
 import java.time.Instant;
@@ -45,11 +44,11 @@ public class ChatSessionService {
             .withZone(ZoneId.systemDefault());
 
     private final ChatSessionRepository repository;
-    private final ChatHistoryEntryRepository historyRepository;
+    private final MemoryService memoryService;
 
-    public ChatSessionService(ChatSessionRepository repository, ChatHistoryEntryRepository historyRepository) {
+    public ChatSessionService(ChatSessionRepository repository, MemoryService memoryService) {
         this.repository = repository;
-        this.historyRepository = historyRepository;
+        this.memoryService = memoryService;
     }
 
     /**
@@ -290,7 +289,7 @@ public class ChatSessionService {
             return false;
         }
         repository.delete(existing.get());
-        historyRepository.deleteBySessionId(sid);
+        memoryService.clearSessionHistory(sid);
         return true;
     }
 

@@ -10,6 +10,16 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
+/**
+ * RAG 领域服务。
+ *
+ * <p>该类聚焦“检索相关”的领域能力，负责：
+ * 1) 依据用户问题和会话预算信息构造检索请求；
+ * 2) 从向量库召回商品/政策知识片段；
+ * 3) 将检索结果整理为可直接注入 Prompt 的上下文文本。
+ *
+ * <p>该服务不承担模型调用职责，只输出检索参数或检索结果，供上层 Agent 编排使用。
+ */
 @Service
 @RequiredArgsConstructor
 public class RagService {
@@ -27,8 +37,15 @@ public class RagService {
 
     private static final String DEFAULT_CHAT_QUERY_SUFFIX = "商品 价格 规格 库存";
     private static final int DEFAULT_CHAT_TOP_K = 6;
+    private static final int DEFAULT_CHAT_CONTEXT_TOP_K = 5;
     private static final double DEFAULT_CHAT_SIMILARITY_THRESHOLD = -1;
 
+    /**
+     * 面向“程序员键盘”场景执行多路召回，输出 Top5 商品名称。
+     *
+     * @param userMessage 用户原始问题
+     * @return 商品名称列表（最多 5 条，若召回不足会使用兜底列表补齐）
+     */
     public List<String> retrieveTop5ProductsForKeyboardQuery(String userMessage) {
         List<String> items = retrieveTopProductNames(
                 userMessage,
@@ -40,6 +57,12 @@ public class RagService {
         return items;
     }
 
+    /**
+     * 基于政策知识检索判断“质量问题是否支持 7 天退货”。
+     *
+     * @param userMessage 用户问题
+     * @return true 表示在召回片段中匹配到支持规则；false 表示未命中
+     */
     public boolean isQualityIssueSupport7DaysReturn(String userMessage) {
         String query = buildRagQuery(userMessage, "电子产品 退换货政策 质量问题 7天");
         List<Document> policyDocs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
@@ -52,6 +75,12 @@ public class RagService {
         return false;
     }
 
+    /**
+     * 基于商品知识片段生成评价草稿。
+     *
+     * @param userMessage 用户问题
+     * @return 评价草稿文本
+     */
     public String generateReviewDraft(String userMessage) {
         String query = buildRagQuery(userMessage, "商品特性 材质 评价要点");
         List<Document> docs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
@@ -89,12 +118,47 @@ public class RagService {
         return builder.build();
     }
 
+    /**
+     * 基于当前问题检索文档并构建可直接注入 Prompt 的上下文片段。
+     *
+     * @param userMessage 用户输入
+     * @param session     会话上下文（可为空）
+     * @param scene       场景（可为空，默认 chat）
+     * @return 上下文片段文本
+     */
+    public String buildPromptContext(String userMessage, ChatSession session, String scene) {
+        SearchRequest request = buildChatSearchRequest(userMessage, session, scene);
+        List<Document> docs = vectorStore.similaritySearch(request);
+        if (docs == null || docs.isEmpty()) {
+            return "";
+        }
+        int contextTopK = parseInt(
+                environment.getProperty("sra.ai.rag.prompt-context-top-k"),
+                DEFAULT_CHAT_CONTEXT_TOP_K
+        );
+        int limit = Math.max(1, contextTopK);
+        StringBuilder sb = new StringBuilder();
+        int count = 0;
+        for (Document d : docs) {
+            if (d == null || d.getText() == null || d.getText().isBlank()) {
+                continue;
+            }
+            sb.append("片段").append(count + 1).append(": ").append(compactText(d.getText())).append("\n");
+            count++;
+            if (count >= limit) {
+                break;
+            }
+        }
+        return sb.toString().trim();
+    }
+
     private List<String> retrieveTopProductNames(
             String userMessage,
             int topK,
             List<String> fallbackNames,
             String... queries
     ) {
+        // 多查询合并召回：提高同义问法和弱表达下的命中率。
         List<Document> all = new ArrayList<>();
         if (queries != null) {
             for (String q : queries) {
@@ -206,6 +270,17 @@ public class RagService {
             }
         }
         return false;
+    }
+
+    private String compactText(String text) {
+        if (text == null) {
+            return "";
+        }
+        String compact = text.replaceAll("\\s+", " ").trim();
+        if (compact.length() <= 500) {
+            return compact;
+        }
+        return compact.substring(0, 500) + "...";
     }
 
     private String buildBudgetHint(ChatSession session) {
