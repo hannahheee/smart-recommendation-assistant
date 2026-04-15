@@ -181,9 +181,11 @@ public class ShoppingAgentService {
             return null;
         }
         if (promptService.shouldSkipRagAdvisorForToolFlow(promptMessage)) {
+            log.info("assistant.agent.rag.advisor skipped");
             return spec;
         }
         SearchRequest searchRequest = ragService.buildChatSearchRequest(rawMessage, session, scene);
+        log.info("assistant.agent.rag.advisor enabled, topK={}", searchRequest != null ? searchRequest.getTopK() : null);
         return spec.advisors(new QuestionAnswerAdvisor(vectorStore, searchRequest));
     }
 
@@ -211,12 +213,15 @@ public class ShoppingAgentService {
             return finalPrompt;
         }
         if (promptService.shouldSkipRagAdvisorForToolFlow(promptMessage)) {
+            log.info("assistant.agent.rag.prompt_context skipped");
             return finalPrompt;
         }
         String ragContext = ragService.buildPromptContext(rawMessage, session, scene);
         if (ragContext == null || ragContext.isBlank()) {
+            log.info("assistant.agent.rag.prompt_context empty");
             return finalPrompt;
         }
+        log.info("assistant.agent.rag.prompt_context appended, len={}", ragContext.length());
         return finalPrompt
                 + "\n\n# 检索上下文\n"
                 + ragContext
