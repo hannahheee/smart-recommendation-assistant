@@ -21,6 +21,7 @@ import org.springframework.core.io.support.ResourcePatternResolver;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -86,5 +87,17 @@ class CmsDocumentReaderTest {
         assertEquals("HELP_DOC", documents.get(0).getMetadata().get("sourceType"));
         assertTrue(documents.get(0).getText().contains("退货政策"));
     }
-}
 
+    @Test
+    void should_return_empty_when_help_pattern_points_to_missing_directory() throws Exception {
+        RagProperties ragProperties = new RagProperties();
+        ragProperties.getCms().getHelpDocs().setPatterns(List.of("classpath:/rag/help/"));
+        CmsDocumentReader reader = new CmsDocumentReader(mallProductClient, resourcePatternResolver, ragProperties);
+
+        when(resourcePatternResolver.getResources("classpath:/rag/help/**/*.md"))
+                .thenThrow(new java.io.FileNotFoundException("class path resource [rag/help/] cannot be resolved to URL because it does not exist"));
+
+        List<Document> documents = assertDoesNotThrow(reader::readHelpDocuments);
+        assertEquals(0, documents.size());
+    }
+}

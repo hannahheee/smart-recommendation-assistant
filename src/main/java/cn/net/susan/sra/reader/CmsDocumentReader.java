@@ -62,20 +62,24 @@ public class CmsDocumentReader {
         List<Document> documents = new ArrayList<>();
         List<String> patterns = resolveHelpDocPatterns();
         for (String pattern : patterns) {
-            Resource[] resources = resolveResources(pattern);
-            for (Resource resource : resources) {
-                if (resource == null || !resource.exists() || !resource.isReadable()) {
-                    continue;
+            try {
+                Resource[] resources = resolveResources(pattern);
+                for (Resource resource : resources) {
+                    if (resource == null || !resource.exists() || !resource.isReadable()) {
+                        continue;
+                    }
+                    String text = readResourceText(resource);
+                    if (text.isBlank()) {
+                        continue;
+                    }
+                    documents.add(new Document(
+                            stableUuid("help-doc:" + safe(resource.getFilename())),
+                            text,
+                            buildHelpMetadata(resource)
+                    ));
                 }
-                String text = readResourceText(resource);
-                if (text.isBlank()) {
-                    continue;
-                }
-                documents.add(new Document(
-                        stableUuid("help-doc:" + safe(resource.getFilename())),
-                        text,
-                        buildHelpMetadata(resource)
-                ));
+            } catch (Exception e) {
+                log.warn("cms.reader.help.failed, pattern={}", pattern, e);
             }
         }
         return documents;
@@ -155,11 +159,25 @@ public class CmsDocumentReader {
             return new Resource[0];
         }
         try {
-            return resourcePatternResolver.getResources(pattern.trim());
-        } catch (IOException e) {
+            return resourcePatternResolver.getResources(normalizePattern(pattern));
+        } catch (Exception e) {
             log.warn("cms.reader.help.pattern.failed, pattern={}", pattern, e);
             return new Resource[0];
         }
+    }
+
+    private String normalizePattern(String pattern) {
+        String p = pattern != null ? pattern.trim() : "";
+        if (p.isEmpty()) {
+            return p;
+        }
+        if (p.endsWith("/")) {
+            return p + "**/*.md";
+        }
+        if (!p.contains("*") && !p.toLowerCase().endsWith(".md")) {
+            return p + "/**/*.md";
+        }
+        return p;
     }
 
     private String readResourceText(Resource resource) {
@@ -210,4 +228,3 @@ public class CmsDocumentReader {
         return UUID.nameUUIDFromBytes(seed.getBytes(StandardCharsets.UTF_8)).toString();
     }
 }
-
