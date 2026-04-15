@@ -10,8 +10,8 @@ import cn.net.susan.sra.domain.SendMessageRequest;
 import cn.net.susan.sra.user.UserContext;
 import cn.net.susan.sra.client.dto.ShoppingCartBuyDTO;
 import cn.net.susan.sra.service.CartService;
-import cn.net.susan.sra.service.ChatHistoryService;
 import cn.net.susan.sra.service.ChatSessionService;
+import cn.net.susan.sra.service.MemoryService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
@@ -62,7 +62,7 @@ class AssistantControllerTest {
     private CartService cartService;
 
     @MockBean
-    private ChatHistoryService chatHistoryService;
+    private MemoryService memoryService;
 
     @BeforeEach
     void setUp() {

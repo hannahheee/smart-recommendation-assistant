@@ -34,20 +34,20 @@ public class AssistantOrchestratorService {
     private final ChatSessionService chatSessionService;
     private final RateLimiterService rateLimiterService;
     private final CartService cartService;
-    private final ChatHistoryService chatHistoryService;
+    private final MemoryService memoryService;
 
     public AssistantOrchestratorService(ShoppingAssistantService shoppingAssistantService,
                                         RecommendationService recommendationService,
                                         ChatSessionService chatSessionService,
                                         RateLimiterService rateLimiterService,
                                         CartService cartService,
-                                        ChatHistoryService chatHistoryService) {
+                                        MemoryService memoryService) {
         this.shoppingAssistantService = shoppingAssistantService;
         this.recommendationService = recommendationService;
         this.chatSessionService = chatSessionService;
         this.rateLimiterService = rateLimiterService;
         this.cartService = cartService;
-        this.chatHistoryService = chatHistoryService;
+        this.memoryService = memoryService;
     }
 
     private static final List<String> DEFAULT_SUGGESTIONS = List.of(
@@ -92,7 +92,7 @@ public class AssistantOrchestratorService {
     public SendMessageResponse chat(String sessionId, String userId, String message) {
         var sessionOpt = chatSessionService.findSession(sessionId);
         if (sessionOpt.isEmpty()) {
-            if (chatHistoryService != null && chatHistoryService.hasHistory(sessionId)) {
+            if (memoryService != null && memoryService.hasHistory(sessionId)) {
                 chatSessionService.createSessionWithId(sessionId);
                 sessionOpt = chatSessionService.findSession(sessionId);
             } else {
@@ -118,8 +118,8 @@ public class AssistantOrchestratorService {
                 String answer = shoppingAssistantService.handleOrderAction(effectiveUserId, message);
                 resp.setAnswer(answer);
                 resp.setCart(cartService.queryCart(effectiveUserId));
-                if (chatHistoryService != null) {
-                    chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+                if (memoryService != null) {
+                    memoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
                 }
                 log.info("assistant.chat order_confirm_intent done, sessionId={}", sessionId);
                 return resp;
@@ -127,8 +127,8 @@ public class AssistantOrchestratorService {
             String answer = shoppingAssistantService.handleOrderAction(effectiveUserId, message);
             resp.setAnswer(answer);
             resp.setCart(cartService.queryCart(effectiveUserId));
-            if (chatHistoryService != null) {
-                chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+            if (memoryService != null) {
+                memoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
             }
             log.info("assistant.chat order_intent done, sessionId={}", sessionId);
             return resp;
@@ -142,8 +142,8 @@ public class AssistantOrchestratorService {
             );
             resp.setAnswer(answer);
             resp.setCart(cartService.queryCart(effectiveUserId));
-            if (chatHistoryService != null) {
-                chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+            if (memoryService != null) {
+                memoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
             }
             log.info("assistant.chat cart_intent done, sessionId={}", sessionId);
             return resp;
@@ -173,8 +173,8 @@ public class AssistantOrchestratorService {
                     .collect(Collectors.toList()));
             log.info("assistant.chat recommended, sessionId={}, items={}", sessionId, recResp.getItems().size());
         }
-        if (chatHistoryService != null) {
-            chatHistoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+        if (memoryService != null) {
+            memoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
         }
         log.info("assistant.chat success, sessionId={}, hasProducts={}",
                 sessionId, resp.getProducts() != null && !resp.getProducts().isEmpty());

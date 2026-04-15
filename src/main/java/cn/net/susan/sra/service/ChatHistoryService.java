@@ -24,6 +24,7 @@ import org.springframework.ai.chat.messages.AssistantMessage;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DataAccessException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
@@ -58,7 +59,7 @@ public class ChatHistoryService implements ChatMemory {
     private int fallbackMaxEntriesPerSession = 500;
 
     @Autowired(required = false)
-    private ChatSessionService chatSessionService;
+    private ObjectProvider<ChatSessionService> chatSessionServiceProvider;
 
     private final Map<String, ArrayDeque<ChatHistoryEntry>> localFallback = Collections.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true));
 
@@ -289,8 +290,11 @@ public class ChatHistoryService implements ChatMemory {
         String userIdStr = userId != null ? String.valueOf(userId) : null;
 
         if (userText != null && !userText.isBlank()) {
-            if (chatSessionService != null && userIdStr != null && !userIdStr.isBlank()) {
-                chatSessionService.autoTitleIfDefault(userIdStr, sessionId, userText);
+            if (chatSessionServiceProvider != null && userIdStr != null && !userIdStr.isBlank()) {
+                ChatSessionService chatSessionService = chatSessionServiceProvider.getIfAvailable();
+                if (chatSessionService != null) {
+                    chatSessionService.autoTitleIfDefault(userIdStr, sessionId, userText);
+                }
             }
             ChatHistoryEntry userEntry = new ChatHistoryEntry();
             userEntry.setId(UUID.randomUUID().toString());
@@ -357,8 +361,11 @@ public class ChatHistoryService implements ChatMemory {
         try {
             repository.save(doc);
             String userId = entry.getUserId() != null ? entry.getUserId().trim() : "";
-            if (!userId.isBlank() && chatSessionService != null) {
-                chatSessionService.touch(userId, entry.getSessionId(), entry.getCreatedAt());
+            if (!userId.isBlank() && chatSessionServiceProvider != null) {
+                ChatSessionService chatSessionService = chatSessionServiceProvider.getIfAvailable();
+                if (chatSessionService != null) {
+                    chatSessionService.touch(userId, entry.getSessionId(), entry.getCreatedAt());
+                }
             }
         } catch (DataAccessException e) {
             appendToLocal(entry.getSessionId(), entry);

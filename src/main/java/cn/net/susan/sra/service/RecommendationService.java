@@ -1,5 +1,9 @@
 package cn.net.susan.sra.service;
 
+import cn.net.susan.sra.client.api.MallProductClient;
+import cn.net.susan.sra.client.dto.ProductDTO;
+import cn.net.susan.sra.client.dto.ProductSearchConditionDTO;
+import cn.net.susan.sra.client.dto.ResponsePageEntity;
 import cn.net.susan.sra.config.RecommendationProperties;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
@@ -15,6 +19,7 @@ import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.stream.Collectors;
 import java.util.regex.Matcher;
@@ -33,10 +38,13 @@ public class RecommendationService {
     private final VectorStore vectorStore;
     private final org.springframework.data.redis.core.RedisTemplate<String, Object> redisTemplate;
     private final RecommendationProperties recommendationProperties;
+    private final MallProductClient mallProductClient;
 
     private static final String DAILY_PICKS_CACHE_KEY = "rec:daily_picks";
     private static final String PERSONALIZED_CACHE_PREFIX = "rec:personalized:";
     private static final Pattern MODEL_LINE_PATTERN = Pattern.compile("(?m)^型号:\\s*(.+?)\\s*$");
+    private static final int DEFAULT_RECOMMENDATION_SIZE = 3;
+    private static final int FALLBACK_PRODUCT_PAGE_SIZE = 30;
 
     /**
      * 获取每日精选（优先读缓存）
@@ -47,21 +55,50 @@ public class RecommendationService {
             List<ProductRecommendationItem> cachedItems = (List<ProductRecommendationItem>) redisTemplate.opsForValue().get(DAILY_PICKS_CACHE_KEY);
             if (cachedItems != null && !cachedItems.isEmpty()) {
                 log.info("Hit daily picks cache");
-                return new RecommendationResponse(cachedItems);
+                List<ProductRecommendationItem> normalized = normalizeItems(cachedItems, "每日精选", null);
+                if (!normalized.isEmpty()) {
+                    if (shouldRewriteCache(cachedItems, normalized)) {
+                        try {
+                            redisTemplate.opsForValue().set(DAILY_PICKS_CACHE_KEY, normalized);
+                        } catch (Exception e) {
+                            log.warn("Failed to self-heal daily picks cache", e);
+                        }
+                    }
+                    return new RecommendationResponse(normalized);
+                }
             }
         } catch (Exception e) {
             log.warn("Failed to read daily picks from cache", e);
         }
 
-        // 2. 缓存未命中或异常，直接返回默认配置（降级策略）
-        log.info("Cache miss for daily picks, returning default configuration");
-        return new RecommendationResponse(recommendationProperties.getDailyPicks());
+        // 2. 缓存未命中或异常，尝试在线生成并写回缓存
+        try {
+            RecommendationResponse generated = recommendDailyPicks();
+            List<ProductRecommendationItem> normalized = normalizeItems(generated != null ? generated.getItems() : null, "每日精选", null);
+            if (!normalized.isEmpty()) {
+                try {
+                    redisTemplate.opsForValue().set(DAILY_PICKS_CACHE_KEY, normalized);
+                } catch (Exception e) {
+                    log.warn("Failed to write daily picks to cache", e);
+                }
+                return new RecommendationResponse(normalized);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to generate daily picks", e);
+        }
+
+        // 3. 仍不可用时返回默认配置（降级策略）
+        log.info("Daily picks unavailable, returning default configuration");
+        return new RecommendationResponse(normalizeItems(recommendationProperties.getDailyPicks(), "每日精选", null));
     }
 
     /**
      * 获取猜你喜欢（优先读缓存）
      */
     public RecommendationResponse getPersonalizedRecommendations(Long userId) {
+        if (userId == null) {
+            return new RecommendationResponse(normalizeItems(recommendationProperties.getPersonalized(), "个性化推荐", null));
+        }
         String cacheKey = PERSONALIZED_CACHE_PREFIX + userId;
         
         // 1. 尝试从Redis读取
@@ -69,15 +106,41 @@ public class RecommendationService {
             List<ProductRecommendationItem> cachedItems = (List<ProductRecommendationItem>) redisTemplate.opsForValue().get(cacheKey);
             if (cachedItems != null && !cachedItems.isEmpty()) {
                 log.info("Hit personalized cache for user {}", userId);
-                return new RecommendationResponse(cachedItems);
+                List<ProductRecommendationItem> normalized = normalizeItems(cachedItems, "个性化推荐", userId);
+                if (!normalized.isEmpty()) {
+                    if (shouldRewriteCache(cachedItems, normalized)) {
+                        try {
+                            redisTemplate.opsForValue().set(cacheKey, normalized);
+                        } catch (Exception e) {
+                            log.warn("Failed to self-heal personalized cache for user {}", userId, e);
+                        }
+                    }
+                    return new RecommendationResponse(normalized);
+                }
             }
         } catch (Exception e) {
             log.warn("Failed to read personalized cache for user {}", userId, e);
         }
 
-        // 2. 缓存未命中或异常，直接返回默认配置（降级策略）
-        log.info("Cache miss for personalized user {}, returning default configuration", userId);
-        return new RecommendationResponse(recommendationProperties.getPersonalized());
+        // 2. 缓存未命中或异常，尝试在线生成并写回缓存
+        try {
+            RecommendationResponse generated = recommendPersonalized(userId);
+            List<ProductRecommendationItem> normalized = normalizeItems(generated != null ? generated.getItems() : null, "个性化推荐", userId);
+            if (!normalized.isEmpty()) {
+                try {
+                    redisTemplate.opsForValue().set(cacheKey, normalized);
+                } catch (Exception e) {
+                    log.warn("Failed to write personalized recommendations to cache for user {}", userId, e);
+                }
+                return new RecommendationResponse(normalized);
+            }
+        } catch (Exception e) {
+            log.warn("Failed to generate personalized recommendations for user {}", userId, e);
+        }
+
+        // 3. 仍不可用时返回默认配置（降级策略）
+        log.info("Personalized recommendations unavailable for user {}, returning default configuration", userId);
+        return new RecommendationResponse(normalizeItems(recommendationProperties.getPersonalized(), "个性化推荐", userId));
     }
 
     /**
@@ -138,7 +201,8 @@ public class RecommendationService {
         );
 
         if (similarDocuments.isEmpty()) {
-            return new RecommendationResponse(new ArrayList<>());
+            log.info("Personalized vector search empty, falling back to mall products, userId={}", userId);
+            return fallbackFromMallProducts(scene, userId);
         }
 
         return generateRecommendation(query, scene, similarDocuments);
@@ -153,9 +217,10 @@ public class RecommendationService {
         RecommendationResponse response = recommendDailyPicks();
         
         // 2. 校验结果并写入Redis缓存
-        if (response != null && response.getItems() != null && !response.getItems().isEmpty()) {
+        List<ProductRecommendationItem> normalized = normalizeItems(response != null ? response.getItems() : null, "每日精选", null);
+        if (!normalized.isEmpty()) {
             try {
-                redisTemplate.opsForValue().set(DAILY_PICKS_CACHE_KEY, response.getItems());
+                redisTemplate.opsForValue().set(DAILY_PICKS_CACHE_KEY, normalized);
                 log.info("每日精选缓存刷新成功");
             } catch (Exception e) {
                 log.warn("刷新每日精选缓存失败", e);
@@ -172,10 +237,11 @@ public class RecommendationService {
         RecommendationResponse response = recommendPersonalized(userId);
         
         // 2. 校验结果并写入Redis缓存
-        if (response != null && response.getItems() != null && !response.getItems().isEmpty()) {
+        List<ProductRecommendationItem> normalized = normalizeItems(response != null ? response.getItems() : null, "个性化推荐", userId);
+        if (!normalized.isEmpty()) {
             try {
                 String cacheKey = PERSONALIZED_CACHE_PREFIX + userId;
-                redisTemplate.opsForValue().set(cacheKey, response.getItems());
+                redisTemplate.opsForValue().set(cacheKey, normalized);
                 log.info("用户 {} 的个性化推荐缓存刷新成功", userId);
             } catch (Exception e) {
                 log.warn("刷新用户 {} 的个性化推荐缓存失败", userId, e);
@@ -191,7 +257,290 @@ public class RecommendationService {
         RecommendationRequest request = new RecommendationRequest();
         request.setScene("每日精选");
         request.setQuery("推荐3个适合今日购买的热门商品，要求性价比高，适合大众");
-        return recommend(request);
+        RecommendationResponse response = recommend(request);
+        if (response != null && response.getItems() != null && !response.getItems().isEmpty()) {
+            return response;
+        }
+        log.info("Daily picks vector search empty, falling back to mall products");
+        return fallbackFromMallProducts(request.getScene(), null);
+    }
+
+    private List<ProductRecommendationItem> normalizeItems(List<ProductRecommendationItem> rawItems, String scene, Long userId) {
+        if (rawItems == null || rawItems.isEmpty()) {
+            return List.of();
+        }
+        LinkedHashMap<String, ProductRecommendationItem> unique = new LinkedHashMap<>();
+        for (ProductRecommendationItem raw : rawItems) {
+            ProductRecommendationItem item = sanitizeItem(raw);
+            if (item == null) {
+                continue;
+            }
+            String productId = item.getProductId() != null ? item.getProductId().trim() : "";
+            String title = item.getTitle() != null ? item.getTitle().trim() : "";
+            String key = !productId.isEmpty() ? productId : title;
+            if (key.isEmpty()) {
+                continue;
+            }
+            ProductRecommendationItem existing = unique.get(key);
+            if (existing == null) {
+                unique.put(key, item);
+                continue;
+            }
+            mergeItem(existing, item);
+        }
+
+        List<ProductRecommendationItem> result = new ArrayList<>(unique.values());
+        if (result.size() >= DEFAULT_RECOMMENDATION_SIZE) {
+            return result.subList(0, DEFAULT_RECOMMENDATION_SIZE);
+        }
+
+        RecommendationResponse fallback = fallbackFromMallProducts(scene, userId);
+        List<ProductRecommendationItem> fb = fallback != null ? fallback.getItems() : null;
+        if (fb != null) {
+            for (ProductRecommendationItem it : fb) {
+                if (result.size() >= DEFAULT_RECOMMENDATION_SIZE) {
+                    break;
+                }
+                ProductRecommendationItem sanitized = sanitizeItem(it);
+                if (sanitized == null) {
+                    continue;
+                }
+                String id = sanitized.getProductId() != null ? sanitized.getProductId().trim() : "";
+                if (id.isEmpty() || unique.containsKey(id)) {
+                    continue;
+                }
+                unique.put(id, sanitized);
+                result.add(sanitized);
+            }
+        }
+        return result;
+    }
+
+    private boolean shouldRewriteCache(List<ProductRecommendationItem> cachedItems, List<ProductRecommendationItem> normalizedItems) {
+        if (cachedItems == null || normalizedItems == null) {
+            return false;
+        }
+        if (cachedItems.size() != normalizedItems.size()) {
+            return true;
+        }
+        java.util.HashSet<String> seen = new java.util.HashSet<>();
+        for (ProductRecommendationItem item : cachedItems) {
+            if (item == null) {
+                return true;
+            }
+            String productId = item.getProductId() != null ? item.getProductId().trim() : "";
+            if (!productId.isEmpty() && !seen.add(productId)) {
+                return true;
+            }
+            String coverUrl = item.getCoverUrl();
+            if (coverUrl != null && coverUrl.contains("`")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private ProductRecommendationItem sanitizeItem(ProductRecommendationItem item) {
+        if (item == null) {
+            return null;
+        }
+        if (item.getProductId() != null) {
+            item.setProductId(item.getProductId().trim());
+        }
+        if (item.getTitle() != null) {
+            item.setTitle(item.getTitle().trim());
+        }
+        if (item.getReason() != null) {
+            item.setReason(item.getReason().trim());
+        }
+        if (item.getSpec() != null) {
+            item.setSpec(item.getSpec().trim());
+        }
+        if (item.getBrand() != null) {
+            item.setBrand(item.getBrand().trim());
+        }
+        item.setCoverUrl(sanitizeUrl(item.getCoverUrl()));
+        return item;
+    }
+
+    private void mergeItem(ProductRecommendationItem target, ProductRecommendationItem source) {
+        if (target == null || source == null) {
+            return;
+        }
+        if ((target.getTitle() == null || target.getTitle().isBlank()) && source.getTitle() != null && !source.getTitle().isBlank()) {
+            target.setTitle(source.getTitle());
+        }
+        if ((target.getReason() == null || target.getReason().isBlank()) && source.getReason() != null && !source.getReason().isBlank()) {
+            target.setReason(source.getReason());
+        }
+        if ((target.getSpec() == null || target.getSpec().isBlank()) && source.getSpec() != null && !source.getSpec().isBlank()) {
+            target.setSpec(source.getSpec());
+        }
+        if ((target.getBrand() == null || target.getBrand().isBlank()) && source.getBrand() != null && !source.getBrand().isBlank()) {
+            target.setBrand(source.getBrand());
+        }
+        if ((target.getCoverUrl() == null || target.getCoverUrl().isBlank()) && source.getCoverUrl() != null && !source.getCoverUrl().isBlank()) {
+            target.setCoverUrl(source.getCoverUrl());
+        }
+        if (target.getPrice() == null && source.getPrice() != null) {
+            target.setPrice(source.getPrice());
+        }
+        if (target.getRemainQuantity() == null && source.getRemainQuantity() != null) {
+            target.setRemainQuantity(source.getRemainQuantity());
+        }
+        if ((target.getSaleCount() == null || target.getSaleCount() == 0) && source.getSaleCount() != null && source.getSaleCount() > 0) {
+            target.setSaleCount(source.getSaleCount());
+        }
+        if (!target.isInStock() && source.isInStock()) {
+            target.setInStock(true);
+        }
+    }
+
+    private String sanitizeUrl(String raw) {
+        if (raw == null) {
+            return "";
+        }
+        String s = raw.trim();
+        if (s.isEmpty() || "null".equalsIgnoreCase(s)) {
+            return "";
+        }
+        s = stripWrapping(s, "`");
+        s = stripWrapping(s, "\"");
+        s = stripWrapping(s, "'");
+        int open = s.indexOf('(');
+        int close = open >= 0 ? s.indexOf(')', open + 1) : -1;
+        if (open >= 0 && close > open) {
+            String inside = s.substring(open + 1, close).trim();
+            if (!inside.isEmpty()) {
+                s = inside;
+            }
+        }
+        s = s.replace("`", "").trim();
+        return s;
+    }
+
+    private String stripWrapping(String s, String wrapper) {
+        if (s == null || wrapper == null || wrapper.isEmpty()) {
+            return s;
+        }
+        if (s.startsWith(wrapper) && s.endsWith(wrapper) && s.length() >= wrapper.length() * 2) {
+            return s.substring(wrapper.length(), s.length() - wrapper.length()).trim();
+        }
+        return s;
+    }
+
+    private RecommendationResponse fallbackFromMallProducts(String scene, Long userId) {
+        try {
+            List<ProductDTO> products = fetchMallProducts(FALLBACK_PRODUCT_PAGE_SIZE);
+            if (products.isEmpty()) {
+                return new RecommendationResponse(new ArrayList<>());
+            }
+
+            int startOffset = 0;
+            if (userId != null && userId > 0) {
+                startOffset = Math.abs(userId.hashCode()) % Math.min(products.size(), 5);
+            }
+
+            List<ProductRecommendationItem> items = new ArrayList<>();
+            for (int i = 0; i < products.size() && items.size() < DEFAULT_RECOMMENDATION_SIZE; i++) {
+                ProductDTO p = products.get((startOffset + i) % products.size());
+                ProductRecommendationItem item = toRecommendationItem(p, scene);
+                if (item != null && item.getProductId() != null && !item.getProductId().trim().isEmpty()) {
+                    items.add(item);
+                }
+            }
+            return new RecommendationResponse(items);
+        } catch (Exception e) {
+            log.warn("Fallback mall products failed, scene={}, userId={}", scene, userId, e);
+            return new RecommendationResponse(new ArrayList<>());
+        }
+    }
+
+    private List<ProductDTO> fetchMallProducts(int pageSize) {
+        ProductSearchConditionDTO condition = new ProductSearchConditionDTO();
+        condition.setPageNo(1);
+        condition.setPageSize(Math.max(1, pageSize));
+        ResponsePageEntity<ProductDTO> response = mallProductClient.searchByPage(condition);
+        List<ProductDTO> list = response != null ? response.getList() : null;
+        return list != null ? list : List.of();
+    }
+
+    private ProductRecommendationItem toRecommendationItem(ProductDTO product, String scene) {
+        if (product == null) {
+            return null;
+        }
+        ProductRecommendationItem item = new ProductRecommendationItem();
+        if (product.getId() != null) {
+            item.setProductId(String.valueOf(product.getId()));
+        }
+        item.setTitle(product.getName());
+        item.setBrand(product.getBrandName());
+        item.setSpec(product.getModel());
+        item.setPrice(product.getPrice());
+        item.setSaleCount(product.getSaleCount());
+        item.setRemainQuantity(product.getRemainQuantity());
+
+        boolean inStock = isInStock(product);
+        item.setInStock(inStock);
+        item.setCoverUrl(resolveCoverUrl(product));
+        item.setReason(buildFallbackReason(product, scene, inStock));
+        return item;
+    }
+
+    private boolean isInStock(ProductDTO product) {
+        if (product == null) {
+            return false;
+        }
+        Integer remainQuantity = product.getRemainQuantity();
+        if (remainQuantity != null) {
+            return remainQuantity > 0;
+        }
+        Integer stock = product.getStock();
+        if (stock != null) {
+            return stock > 0;
+        }
+        Integer quantity = product.getQuantity();
+        return quantity != null && quantity > 0;
+    }
+
+    private String resolveCoverUrl(ProductDTO product) {
+        if (product == null) {
+            return "";
+        }
+        String coverUrl = sanitizeUrl(product.getCoverUrl());
+        if (!coverUrl.isEmpty()) {
+            return coverUrl;
+        }
+        List<String> covers = product.getCover();
+        if (covers != null) {
+            for (String url : covers) {
+                String candidate = sanitizeUrl(url);
+                if (!candidate.isEmpty()) {
+                    return candidate;
+                }
+            }
+        }
+        return "";
+    }
+
+    private String buildFallbackReason(ProductDTO product, String scene, boolean inStock) {
+        StringBuilder sb = new StringBuilder();
+        if (scene != null && !scene.isBlank()) {
+            sb.append("【").append(scene.trim()).append("】");
+        }
+        String brand = product != null ? product.getBrandName() : null;
+        if (brand != null && !brand.isBlank()) {
+            sb.append(brand.trim()).append(" ");
+        }
+        Integer saleCount = product != null ? product.getSaleCount() : null;
+        if (saleCount != null && saleCount > 0) {
+            sb.append("近期热销 ").append(saleCount).append("+");
+        } else {
+            sb.append("近期热门");
+        }
+        sb.append("，");
+        sb.append(inStock ? "库存充足" : "库存紧张");
+        return sb.toString();
     }
 
     private RecommendationResponse generateRecommendation(String query, String scene, List<Document> documents) {
@@ -212,6 +561,9 @@ public class RecommendationService {
         // 构建Prompt，要求返回JSON格式
         String prompt = String.format("""
                 你是一个智能购物助手。请根据以下商品信息和用户请求，推荐最合适的3个商品。
+                要求：
+                1) 只能从“商品信息库”里选择商品，productId 必须严格使用库里的 ID
+                2) 返回的 3 个商品 productId 必须互不相同（禁止重复推荐同一商品）
                 
                 用户请求: %s
                 使用场景: %s
@@ -368,7 +720,173 @@ public class RecommendationService {
                 }
             }
         }
+        List<ProductRecommendationItem> normalized = normalizeGeneratedItems(items, documents, scene, null);
+        return new RecommendationResponse(normalized);
+    }
 
-        return new RecommendationResponse(items);
+    private List<ProductRecommendationItem> normalizeGeneratedItems(List<ProductRecommendationItem> rawItems, List<Document> documents, String scene, Long userId) {
+        LinkedHashMap<String, ProductRecommendationItem> unique = new LinkedHashMap<>();
+        if (rawItems != null) {
+            for (ProductRecommendationItem raw : rawItems) {
+                ProductRecommendationItem item = sanitizeItem(raw);
+                if (item == null) {
+                    continue;
+                }
+                String productId = item.getProductId() != null ? item.getProductId().trim() : "";
+                String title = item.getTitle() != null ? item.getTitle().trim() : "";
+                String key = !productId.isEmpty() ? productId : title;
+                if (key.isEmpty()) {
+                    continue;
+                }
+                ProductRecommendationItem existing = unique.get(key);
+                if (existing == null) {
+                    unique.put(key, item);
+                } else {
+                    mergeItem(existing, item);
+                }
+                if (unique.size() >= DEFAULT_RECOMMENDATION_SIZE) {
+                    break;
+                }
+            }
+        }
+
+        List<ProductRecommendationItem> result = new ArrayList<>(unique.values());
+        if (result.size() < DEFAULT_RECOMMENDATION_SIZE && documents != null) {
+            for (Document doc : documents) {
+                if (result.size() >= DEFAULT_RECOMMENDATION_SIZE) {
+                    break;
+                }
+                ProductRecommendationItem fromDoc = buildItemFromDocument(doc, scene);
+                fromDoc = sanitizeItem(fromDoc);
+                if (fromDoc == null) {
+                    continue;
+                }
+                String id = fromDoc.getProductId() != null ? fromDoc.getProductId().trim() : "";
+                String title = fromDoc.getTitle() != null ? fromDoc.getTitle().trim() : "";
+                String key = !id.isEmpty() ? id : title;
+                if (key.isEmpty() || unique.containsKey(key)) {
+                    continue;
+                }
+                unique.put(key, fromDoc);
+                result.add(fromDoc);
+            }
+        }
+
+        if (result.size() < DEFAULT_RECOMMENDATION_SIZE) {
+            RecommendationResponse fallback = fallbackFromMallProducts(scene, userId);
+            List<ProductRecommendationItem> fb = fallback != null ? fallback.getItems() : null;
+            if (fb != null) {
+                for (ProductRecommendationItem it : fb) {
+                    if (result.size() >= DEFAULT_RECOMMENDATION_SIZE) {
+                        break;
+                    }
+                    ProductRecommendationItem sanitized = sanitizeItem(it);
+                    if (sanitized == null) {
+                        continue;
+                    }
+                    String id = sanitized.getProductId() != null ? sanitized.getProductId().trim() : "";
+                    if (id.isEmpty() || unique.containsKey(id)) {
+                        continue;
+                    }
+                    unique.put(id, sanitized);
+                    result.add(sanitized);
+                }
+            }
+        }
+
+        return result.size() <= DEFAULT_RECOMMENDATION_SIZE ? result : result.subList(0, DEFAULT_RECOMMENDATION_SIZE);
+    }
+
+    private ProductRecommendationItem buildItemFromDocument(Document doc, String scene) {
+        if (doc == null) {
+            return null;
+        }
+        Object idObj = doc.getMetadata() != null ? doc.getMetadata().get("id") : null;
+        String id = idObj != null ? idObj.toString().trim() : "";
+        if (id.isEmpty()) {
+            return null;
+        }
+
+        ProductRecommendationItem item = new ProductRecommendationItem();
+        item.setProductId(id);
+        String title = findMetadataString(doc, "name", "title", "productName");
+        if (title == null || title.isBlank()) {
+            String text = doc.getText();
+            if (text != null && !text.isBlank()) {
+                String trimmed = text.trim();
+                item.setTitle(trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed);
+            }
+        } else {
+            item.setTitle(title.trim());
+        }
+
+        String brand = findMetadataString(doc, "brand");
+        if (brand != null && !brand.isBlank()) {
+            item.setBrand(brand.trim());
+        }
+        String spec = findMetadataString(doc, "spec", "model");
+        if (spec == null || spec.isBlank()) {
+            String docText = doc.getText();
+            if (docText != null) {
+                Matcher m = MODEL_LINE_PATTERN.matcher(docText);
+                if (m.find()) {
+                    String value = m.group(1) != null ? m.group(1).trim() : "";
+                    if (!value.isEmpty()) {
+                        spec = value;
+                    }
+                }
+            }
+        }
+        if (spec != null && !spec.isBlank()) {
+            item.setSpec(spec.trim());
+        }
+
+        String coverUrl = findMetadataString(doc, "coverUrl");
+        if (coverUrl != null && !coverUrl.isBlank()) {
+            item.setCoverUrl(coverUrl);
+        }
+
+        Object priceObj = doc.getMetadata() != null ? doc.getMetadata().get("price") : null;
+        if (priceObj instanceof Number) {
+            item.setPrice(BigDecimal.valueOf(((Number) priceObj).doubleValue()));
+        }
+        Object remainQuantityObj = doc.getMetadata() != null ? doc.getMetadata().get("remainQuantity") : null;
+        if (remainQuantityObj instanceof Number) {
+            int remain = ((Number) remainQuantityObj).intValue();
+            item.setRemainQuantity(remain);
+            item.setInStock(remain > 0);
+        }
+        Object saleCountObj = doc.getMetadata() != null ? doc.getMetadata().get("saleCount") : null;
+        if (saleCountObj instanceof Number) {
+            item.setSaleCount(((Number) saleCountObj).intValue());
+        }
+        if (item.getReason() == null || item.getReason().isBlank()) {
+            StringBuilder sb = new StringBuilder();
+            if (scene != null && !scene.isBlank()) {
+                sb.append("【").append(scene.trim()).append("】");
+            }
+            sb.append("基于商品信息库候选补齐");
+            item.setReason(sb.toString());
+        }
+        return item;
+    }
+
+    private String findMetadataString(Document doc, String... keys) {
+        if (doc == null || doc.getMetadata() == null || keys == null) {
+            return null;
+        }
+        for (String k : keys) {
+            if (k == null || k.isBlank()) {
+                continue;
+            }
+            Object v = doc.getMetadata().get(k);
+            if (v != null) {
+                String s = v.toString();
+                if (s != null && !s.trim().isEmpty()) {
+                    return s;
+                }
+            }
+        }
+        return null;
     }
 }

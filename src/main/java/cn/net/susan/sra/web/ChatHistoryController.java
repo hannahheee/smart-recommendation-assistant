@@ -4,7 +4,7 @@ import cn.net.susan.sra.domain.ChatHistoryAppendRequest;
 import cn.net.susan.sra.domain.ChatHistoryAppendResponse;
 import cn.net.susan.sra.domain.ChatHistoryPageResponse;
 import cn.net.susan.sra.domain.ChatHistoryResponse;
-import cn.net.susan.sra.service.ChatHistoryService;
+import cn.net.susan.sra.service.MemoryService;
 import jakarta.validation.Valid;
 
 import java.time.Instant;
@@ -24,15 +24,15 @@ import org.springframework.web.bind.annotation.RestController;
 @RequestMapping("/api/assistant/history")
 public class ChatHistoryController {
 
-    private final ChatHistoryService chatHistoryService;
+    private final MemoryService memoryService;
 
     /**
      * 执行 ChatHistoryController
      *
      * @param chatHistoryService 参数
      */
-    public ChatHistoryController(ChatHistoryService chatHistoryService) {
-        this.chatHistoryService = chatHistoryService;
+    public ChatHistoryController(MemoryService memoryService) {
+        this.memoryService = memoryService;
     }
 
     /**
@@ -43,7 +43,7 @@ public class ChatHistoryController {
      */
     @GetMapping
     public ChatHistoryResponse getHistory(@RequestParam("sessionId") String sessionId) {
-        return chatHistoryService.getHistory(sessionId);
+        return memoryService.getHistory(sessionId);
     }
 
     @GetMapping("/page")
@@ -59,7 +59,7 @@ public class ChatHistoryController {
                 cursor = null;
             }
         }
-        return chatHistoryService.getHistoryPage(sessionId, limit, cursor);
+        return memoryService.getHistoryPage(sessionId, limit, cursor);
     }
 
     /**
@@ -72,7 +72,7 @@ public class ChatHistoryController {
     public ChatHistoryAppendResponse append(
             @RequestHeader(value = "X-User-Id", required = false) String userId,
             @Valid @RequestBody ChatHistoryAppendRequest req) {
-        chatHistoryService.appendClientSnapshot(req, userId);
+        memoryService.appendClientSnapshot(req, userId);
         return new ChatHistoryAppendResponse(true);
     }
 }

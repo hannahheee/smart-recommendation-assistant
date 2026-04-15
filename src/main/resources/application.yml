@@ -14,6 +14,10 @@ sra:
       - /v1/order/create
     list-paths:
       - ${SUSAN_MALL_ORDER_LIST_PATH:/api/order/v1/mobile/trade/my/es}
+  cart:
+    selection:
+      ttl-minutes: ${SRA_CART_SELECTION_TTL_MINUTES:30}
+      max-items: ${SRA_CART_SELECTION_MAX_ITEMS:200}
   task:
     sync-products:
       cron: "0 0/3 * * * ?"
@@ -77,6 +81,19 @@ sra:
           inStock: true
           saleCount: 1200
           coverUrl: "https://images.unsplash.com/photo-1507473888900-52e1adad5420?auto=format&fit=crop&w=300&q=80"
+  ai:
+    embedding:
+      provider: ${SRA_AI_EMBEDDING_PROVIDER:dashscope}
+    rag:
+      splitter:
+        chunk-size: ${SRA_RAG_SPLITTER_CHUNK_SIZE:512}
+        max-num-chunks: ${SRA_RAG_SPLITTER_MAX_NUM_CHUNKS:2000}
+        min-chunk-size-chars: ${SRA_RAG_SPLITTER_MIN_CHUNK_SIZE_CHARS:350}
+        min-chunk-length-to-embed: ${SRA_RAG_SPLITTER_MIN_CHUNK_LENGTH_TO_EMBED:5}
+      cms:
+        help-docs:
+          patterns:
+            - ${SRA_RAG_HELP_DOCS_PATTERN:classpath:/rag/help/**/*.md}
 
 spring:
   application:

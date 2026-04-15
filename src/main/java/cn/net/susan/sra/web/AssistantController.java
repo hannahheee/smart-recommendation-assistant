@@ -9,8 +9,8 @@ import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageRequest;
 import cn.net.susan.sra.domain.SendMessageResponse;
 import cn.net.susan.sra.service.CartService;
-import cn.net.susan.sra.service.ChatHistoryService;
 import cn.net.susan.sra.service.ChatSessionService;
+import cn.net.susan.sra.service.MemoryService;
 import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
@@ -55,7 +55,7 @@ public class AssistantController {
                                ChatSessionService chatSessionService,
                                RateLimiterService rateLimiterService,
                                CartService cartService,
-                               ChatHistoryService chatHistoryService) {
+                               MemoryService memoryService) {
         this.recommendationService = recommendationService;
         this.chatSessionService = chatSessionService;
         this.assistantOrchestratorService = new AssistantOrchestratorService(
@@ -64,7 +64,7 @@ public class AssistantController {
                 chatSessionService,
                 rateLimiterService,
                 cartService,
-                chatHistoryService
+                memoryService
         );
     }
 
