@@ -8,7 +8,10 @@ import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
 import cn.net.susan.sra.domain.SendMessageResponse;
 import cn.net.susan.sra.util.AssertUtil;
+import cn.net.susan.sra.workflow.ConversationWorkflowService;
+import cn.net.susan.sra.workflow.WorkflowChatResult;
 import java.util.List;
+import java.util.Optional;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import lombok.extern.slf4j.Slf4j;
@@ -35,19 +38,22 @@ public class AssistantOrchestratorService {
     private final RateLimiterService rateLimiterService;
     private final CartService cartService;
     private final MemoryService memoryService;
+    private final ConversationWorkflowService conversationWorkflowService;
 
     public AssistantOrchestratorService(ShoppingAssistantService shoppingAssistantService,
                                         RecommendationService recommendationService,
                                         ChatSessionService chatSessionService,
                                         RateLimiterService rateLimiterService,
                                         CartService cartService,
-                                        MemoryService memoryService) {
+                                        MemoryService memoryService,
+                                        ConversationWorkflowService conversationWorkflowService) {
         this.shoppingAssistantService = shoppingAssistantService;
         this.recommendationService = recommendationService;
         this.chatSessionService = chatSessionService;
         this.rateLimiterService = rateLimiterService;
         this.cartService = cartService;
         this.memoryService = memoryService;
+        this.conversationWorkflowService = conversationWorkflowService;
     }
 
     private static final List<String> DEFAULT_SUGGESTIONS = List.of(
@@ -111,6 +117,23 @@ public class AssistantOrchestratorService {
         BudgetRange budget = parseBudgetPreference(message);
         if (budget != null) {
             chatSessionService.updateBudgetPreference(sessionId, budget.minYuan, budget.maxYuan);
+        }
+
+        // 流程型对话优先：命中工作流则直接返回，未命中则继续走原有意图识别/聊天/推荐链路
+        Optional<WorkflowChatResult> workflowResp = conversationWorkflowService != null
+                ? conversationWorkflowService.tryHandle(sessionId, effectiveUserId, message)
+                : Optional.empty();
+        if (workflowResp.isPresent()) {
+            WorkflowChatResult r = workflowResp.get();
+            resp.setAnswer(r.getAnswer());
+            if (r.isIncludeCart()) {
+                resp.setCart(cartService.queryCart(effectiveUserId));
+            }
+            if (memoryService != null) {
+                memoryService.recordChatTurn(sessionId, effectiveUserId, message, resp);
+            }
+            log.info("assistant.chat workflow handled, sessionId={}", sessionId);
+            return resp;
         }
 
         if (isOrderIntent(message)) {

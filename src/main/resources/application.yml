@@ -143,7 +143,7 @@ spring:
         distance-type: COSINE_DISTANCE
         dimensions: 1536
     dashscope:
-      api-key: ${DASHSCOPE_API_KEY}
+      api-key: ${AI_DASHSCOPE_API_KEY:${DASHSCOPE_API_KEY}}
       chat:
         options:
           model: ${SRA_DASHSCOPE_CHAT_MODEL:qwen-plus-latest}

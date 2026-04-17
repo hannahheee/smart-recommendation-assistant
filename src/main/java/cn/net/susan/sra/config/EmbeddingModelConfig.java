@@ -21,6 +21,8 @@ public class EmbeddingModelConfig {
 
     private static final String OPENAI_BEAN_NAME = "openAiEmbeddingModel";
     private static final String DASHSCOPE_BEAN_NAME = "dashscopeEmbeddingModel";
+    private static final String PROVIDER_DASHSCOPE = "dashscope";
+    private static final String PROVIDER_OPENAI = "openai";
 
     /**
      * 选择主 EmbeddingModel。
@@ -42,14 +44,22 @@ public class EmbeddingModelConfig {
             throw new IllegalStateException("No EmbeddingModel bean found in Spring context");
         }
 
-        String provider = environment.getProperty("sra.ai.embedding.provider", "dashscope");
-        String normalized = provider == null ? "dashscope" : provider.trim().toLowerCase();
+        String provider = environment.getProperty("sra.ai.embedding.provider", PROVIDER_DASHSCOPE);
+        String normalized = provider == null ? PROVIDER_DASHSCOPE : provider.trim().toLowerCase();
 
         EmbeddingModel selected = null;
-        if ("dashscope".equals(normalized)) {
+        if (PROVIDER_DASHSCOPE.equals(normalized)) {
             selected = candidates.get(DASHSCOPE_BEAN_NAME);
-        } else {
+            if (selected == null) {
+                selected = findByBeanKeyOrClassName(candidates, PROVIDER_DASHSCOPE);
+            }
+        } else if (PROVIDER_OPENAI.equals(normalized)) {
             selected = candidates.get(OPENAI_BEAN_NAME);
+            if (selected == null) {
+                selected = findByBeanKeyOrClassName(candidates, PROVIDER_OPENAI);
+            }
+        } else {
+            selected = findByBeanKeyOrClassName(candidates, normalized);
         }
 
         if (selected == null) {
@@ -58,12 +68,45 @@ public class EmbeddingModelConfig {
                     normalized, candidates.keySet());
         } else {
             log.info("embedding.model.provider.selected, provider={}, bean={}",
-                    normalized, "dashscope".equals(normalized) ? DASHSCOPE_BEAN_NAME : OPENAI_BEAN_NAME);
+                    normalized, resolveBeanName(candidates, selected));
         }
 
         if (selected == null) {
             throw new IllegalStateException("Unable to resolve a primary EmbeddingModel from candidates: " + candidates.keySet());
         }
         return selected;
+    }
+
+    private EmbeddingModel findByBeanKeyOrClassName(Map<String, EmbeddingModel> candidates, String hint) {
+        if (hint == null || hint.isBlank()) {
+            return null;
+        }
+        String normalized = hint.trim().toLowerCase();
+        for (Map.Entry<String, EmbeddingModel> entry : candidates.entrySet()) {
+            String key = entry.getKey();
+            EmbeddingModel value = entry.getValue();
+            if (key != null && key.toLowerCase().contains(normalized)) {
+                return value;
+            }
+            if (value != null && value.getClass() != null) {
+                String className = value.getClass().getName();
+                if (className != null && className.toLowerCase().contains(normalized)) {
+                    return value;
+                }
+            }
+        }
+        return null;
+    }
+
+    private String resolveBeanName(Map<String, EmbeddingModel> candidates, EmbeddingModel target) {
+        if (target == null || candidates == null || candidates.isEmpty()) {
+            return "unknown";
+        }
+        for (Map.Entry<String, EmbeddingModel> entry : candidates.entrySet()) {
+            if (entry.getValue() == target) {
+                return entry.getKey();
+            }
+        }
+        return "unknown";
     }
 }

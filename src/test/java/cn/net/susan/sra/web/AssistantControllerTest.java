@@ -16,6 +16,7 @@ import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import cn.net.susan.sra.user.UserContextHolder;
+import cn.net.susan.sra.workflow.ConversationWorkflowService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.List;
@@ -39,6 +40,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.mockito.Mockito.never;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
 
 @WebMvcTest(controllers = AssistantController.class)
 /**
@@ -64,9 +67,14 @@ class AssistantControllerTest {
     @MockBean
     private MemoryService memoryService;
 
+    @MockBean
+    private ConversationWorkflowService conversationWorkflowService;
+
     @BeforeEach
     void setUp() {
         UserContextHolder.set(UserContext.builder().userId(1L).build());
+        Mockito.when(conversationWorkflowService.tryHandle(anyString(), anyLong(), anyString()))
+                .thenReturn(Optional.empty());
     }
 
     @AfterEach

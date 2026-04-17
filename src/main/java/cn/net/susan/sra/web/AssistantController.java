@@ -15,6 +15,7 @@ import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.RecommendationService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import cn.net.susan.sra.service.AssistantOrchestratorService;
+import cn.net.susan.sra.workflow.ConversationWorkflowService;
 import cn.net.susan.sra.user.UserContextHolder;
 import jakarta.validation.Valid;
 import java.util.List;
@@ -55,7 +56,8 @@ public class AssistantController {
                                ChatSessionService chatSessionService,
                                RateLimiterService rateLimiterService,
                                CartService cartService,
-                               MemoryService memoryService) {
+                               MemoryService memoryService,
+                               ConversationWorkflowService conversationWorkflowService) {
         this.recommendationService = recommendationService;
         this.chatSessionService = chatSessionService;
         this.assistantOrchestratorService = new AssistantOrchestratorService(
@@ -64,7 +66,8 @@ public class AssistantController {
                 chatSessionService,
                 rateLimiterService,
                 cartService,
-                memoryService
+                memoryService,
+                conversationWorkflowService
         );
     }
 
