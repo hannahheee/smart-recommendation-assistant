@@ -7,6 +7,13 @@ import cn.net.susan.sra.domain.ApiResponse;
 import cn.net.susan.sra.service.CartSelectionService;
 import cn.net.susan.sra.service.CartService;
 import cn.net.susan.sra.service.OrderService;
+import com.alibaba.cloud.ai.graph.CompiledGraph;
+import com.alibaba.cloud.ai.graph.OverAllState;
+import com.alibaba.cloud.ai.graph.StateGraph;
+import com.alibaba.cloud.ai.graph.action.AsyncEdgeAction;
+import com.alibaba.cloud.ai.graph.action.AsyncNodeAction;
+import com.alibaba.cloud.ai.graph.exception.GraphStateException;
+import jakarta.annotation.PostConstruct;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -67,6 +74,14 @@ public class ConversationWorkflowService {
 
     private static final String NODE_ADDRESS_COLLECT = "ADDRESS_COLLECT";
     private static final String NODE_ADDRESS_SUBMIT = "ADDRESS_SUBMIT";
+    private static final String NODE_DISPATCH = "WORKFLOW_DISPATCH";
+    private static final String NODE_UNSUPPORTED = "WORKFLOW_UNSUPPORTED";
+
+    private static final String STATE_INSTANCE_ID = "instanceId";
+    private static final String STATE_INSTANCE = "instance";
+    private static final String STATE_MESSAGE = "message";
+    private static final String STATE_DISPATCH_TARGET = "dispatchTarget";
+    private static final String STATE_WORKFLOW_RESULT = "workflowResult";
 
     private static final String CTX_CART_ITEM_IDS = "cartItemIds";
     private static final String CTX_ORDER_NO = "orderNo";
@@ -87,6 +102,62 @@ public class ConversationWorkflowService {
     private final CartService cartService;
     private final CartSelectionService cartSelectionService;
     private final OrderService orderService;
+    private CompiledGraph compiledWorkflowGraph;
+
+    @PostConstruct
+    public void initWorkflowGraph() {
+        this.compiledWorkflowGraph = buildWorkflowGraph();
+    }
+
+    private CompiledGraph buildWorkflowGraph() {
+        try {
+            StateGraph graph = new StateGraph()
+                    .addNode(NODE_DISPATCH, AsyncNodeAction.node_async(this::dispatchNode))
+                    .addNode(NODE_ORDER_COLLECT_ITEMS, AsyncNodeAction.node_async(this::runOrderCollectNode))
+                    .addNode(NODE_ORDER_VALIDATE, AsyncNodeAction.node_async(this::runOrderValidateNode))
+                    .addNode(NODE_ORDER_SUBMIT, AsyncNodeAction.node_async(this::runOrderSubmitNode))
+                    .addNode(NODE_ORDER_PAY_GUIDE, AsyncNodeAction.node_async(this::runOrderPayGuideNode))
+                    .addNode(NODE_AFTER_SALE_COLLECT, AsyncNodeAction.node_async(this::runAfterSaleCollectNode))
+                    .addNode(NODE_AFTER_SALE_RULE, AsyncNodeAction.node_async(this::runAfterSaleRuleNode))
+                    .addNode(NODE_AFTER_SALE_SUBMIT, AsyncNodeAction.node_async(this::runAfterSaleSubmitNode))
+                    .addNode(NODE_REVIEW_COLLECT, AsyncNodeAction.node_async(this::runReviewCollectNode))
+                    .addNode(NODE_REVIEW_SUBMIT, AsyncNodeAction.node_async(this::runReviewSubmitNode))
+                    .addNode(NODE_ADDRESS_COLLECT, AsyncNodeAction.node_async(this::runAddressCollectNode))
+                    .addNode(NODE_ADDRESS_SUBMIT, AsyncNodeAction.node_async(this::runAddressSubmitNode))
+                    .addNode(NODE_UNSUPPORTED, AsyncNodeAction.node_async(this::runUnsupportedNode))
+                    .addEdge(StateGraph.START, NODE_DISPATCH)
+                    .addConditionalEdges(NODE_DISPATCH, AsyncEdgeAction.edge_async(this::routeFromDispatcher), Map.ofEntries(
+                            Map.entry(NODE_ORDER_COLLECT_ITEMS, NODE_ORDER_COLLECT_ITEMS),
+                            Map.entry(NODE_ORDER_VALIDATE, NODE_ORDER_VALIDATE),
+                            Map.entry(NODE_ORDER_SUBMIT, NODE_ORDER_SUBMIT),
+                            Map.entry(NODE_ORDER_PAY_GUIDE, NODE_ORDER_PAY_GUIDE),
+                            Map.entry(NODE_AFTER_SALE_COLLECT, NODE_AFTER_SALE_COLLECT),
+                            Map.entry(NODE_AFTER_SALE_RULE, NODE_AFTER_SALE_RULE),
+                            Map.entry(NODE_AFTER_SALE_SUBMIT, NODE_AFTER_SALE_SUBMIT),
+                            Map.entry(NODE_REVIEW_COLLECT, NODE_REVIEW_COLLECT),
+                            Map.entry(NODE_REVIEW_SUBMIT, NODE_REVIEW_SUBMIT),
+                            Map.entry(NODE_ADDRESS_COLLECT, NODE_ADDRESS_COLLECT),
+                            Map.entry(NODE_ADDRESS_SUBMIT, NODE_ADDRESS_SUBMIT),
+                            Map.entry(NODE_UNSUPPORTED, NODE_UNSUPPORTED)
+                    ));
+
+            graph.addEdge(NODE_ORDER_COLLECT_ITEMS, StateGraph.END);
+            graph.addEdge(NODE_ORDER_VALIDATE, StateGraph.END);
+            graph.addEdge(NODE_ORDER_SUBMIT, StateGraph.END);
+            graph.addEdge(NODE_ORDER_PAY_GUIDE, StateGraph.END);
+            graph.addEdge(NODE_AFTER_SALE_COLLECT, StateGraph.END);
+            graph.addEdge(NODE_AFTER_SALE_RULE, StateGraph.END);
+            graph.addEdge(NODE_AFTER_SALE_SUBMIT, StateGraph.END);
+            graph.addEdge(NODE_REVIEW_COLLECT, StateGraph.END);
+            graph.addEdge(NODE_REVIEW_SUBMIT, StateGraph.END);
+            graph.addEdge(NODE_ADDRESS_COLLECT, StateGraph.END);
+            graph.addEdge(NODE_ADDRESS_SUBMIT, StateGraph.END);
+            graph.addEdge(NODE_UNSUPPORTED, StateGraph.END);
+            return graph.compile();
+        } catch (GraphStateException e) {
+            throw new IllegalStateException("Failed to initialize conversation workflow graph", e);
+        }
+    }
 
     /**
      * 尝试处理一条用户消息。
@@ -130,6 +201,31 @@ public class ConversationWorkflowService {
         if (CANCEL_FLOW_TRIGGER.matcher(message).matches()) {
             return cancelWorkflow(instance, message);
         }
+        if (instance.getId() == null || instance.getId().isBlank()) {
+            return handleByType(instance, message);
+        }
+        ensureGraphInitialized();
+        Map<String, Object> input = new HashMap<>();
+        input.put(STATE_INSTANCE_ID, instance.getId());
+        input.put(STATE_INSTANCE, instance);
+        input.put(STATE_MESSAGE, message);
+        try {
+            Optional<OverAllState> output = compiledWorkflowGraph.call(input);
+            if (output.isEmpty()) {
+                return completeWith(instance, "流程执行失败，已为你退出流程。", ConversationWorkflowStatus.FAILED, false);
+            }
+            Object result = output.get().value(STATE_WORKFLOW_RESULT).orElse(null);
+            if (result instanceof WorkflowChatResult chatResult) {
+                return chatResult;
+            }
+            return handleByType(instance, message);
+        } catch (Exception ex) {
+            log.error("workflow.graph.call_failed, instanceId={}", instance.getId(), ex);
+            return handleByType(instance, message);
+        }
+    }
+
+    private WorkflowChatResult handleByType(ConversationWorkflowInstanceDocument instance, String message) {
         if (instance.getType() == ConversationWorkflowType.ORDER_CHECKOUT) {
             return handleOrderWorkflow(instance, message);
         }
@@ -143,6 +239,12 @@ public class ConversationWorkflowService {
             return handleAddressWorkflow(instance, message);
         }
         return completeWith(instance, "当前流程类型不支持，已为你退出流程。", ConversationWorkflowStatus.CANCELED, false);
+    }
+
+    private void ensureGraphInitialized() {
+        if (compiledWorkflowGraph == null) {
+            compiledWorkflowGraph = buildWorkflowGraph();
+        }
     }
 
     private ConversationWorkflowType detectStartType(String message) {
@@ -184,6 +286,116 @@ public class ConversationWorkflowService {
             case REVIEW -> NODE_REVIEW_COLLECT;
             case ADDRESS_CHANGE -> NODE_ADDRESS_COLLECT;
         };
+    }
+
+    private Map<String, Object> dispatchNode(OverAllState state) {
+        ConversationWorkflowInstanceDocument instance = loadInstanceFromState(state);
+        if (instance == null || instance.getStatus() != ConversationWorkflowStatus.ACTIVE) {
+            return Map.of(STATE_DISPATCH_TARGET, NODE_UNSUPPORTED);
+        }
+        String node = instance.getCurrentNode();
+        if (isKnownNode(node)) {
+            return Map.of(STATE_DISPATCH_TARGET, node);
+        }
+        return Map.of(STATE_DISPATCH_TARGET, NODE_UNSUPPORTED);
+    }
+
+    private String routeFromDispatcher(OverAllState state) {
+        return state.value(STATE_DISPATCH_TARGET, String.class).orElse(NODE_UNSUPPORTED);
+    }
+
+    private Map<String, Object> runOrderCollectNode(OverAllState state) {
+        return executeNode(state, this::orderCollectItems);
+    }
+
+    private Map<String, Object> runOrderValidateNode(OverAllState state) {
+        return executeNode(state, this::orderValidate);
+    }
+
+    private Map<String, Object> runOrderSubmitNode(OverAllState state) {
+        return executeNode(state, this::orderSubmit);
+    }
+
+    private Map<String, Object> runOrderPayGuideNode(OverAllState state) {
+        return executeNode(state, this::orderPayGuide);
+    }
+
+    private Map<String, Object> runAfterSaleCollectNode(OverAllState state) {
+        return executeNode(state, this::afterSaleCollect);
+    }
+
+    private Map<String, Object> runAfterSaleRuleNode(OverAllState state) {
+        return executeNode(state, this::afterSaleRuleCheck);
+    }
+
+    private Map<String, Object> runAfterSaleSubmitNode(OverAllState state) {
+        return executeNode(state, this::afterSaleSubmit);
+    }
+
+    private Map<String, Object> runReviewCollectNode(OverAllState state) {
+        return executeNode(state, this::reviewCollect);
+    }
+
+    private Map<String, Object> runReviewSubmitNode(OverAllState state) {
+        return executeNode(state, this::reviewSubmit);
+    }
+
+    private Map<String, Object> runAddressCollectNode(OverAllState state) {
+        return executeNode(state, this::addressCollect);
+    }
+
+    private Map<String, Object> runAddressSubmitNode(OverAllState state) {
+        return executeNode(state, this::addressSubmit);
+    }
+
+    private Map<String, Object> runUnsupportedNode(OverAllState state) {
+        ConversationWorkflowInstanceDocument instance = loadInstanceFromState(state);
+        if (instance == null) {
+            return Map.of(STATE_WORKFLOW_RESULT, new WorkflowChatResult("流程上下文丢失，请重新发起。", false));
+        }
+        WorkflowChatResult result = completeWith(instance, "当前流程节点不支持，已为你退出流程。", ConversationWorkflowStatus.CANCELED, false);
+        return Map.of(STATE_WORKFLOW_RESULT, result);
+    }
+
+    private Map<String, Object> executeNode(OverAllState state, WorkflowNodeExecutor executor) {
+        ConversationWorkflowInstanceDocument instance = loadInstanceFromState(state);
+        String message = state.value(STATE_MESSAGE, String.class).orElse("");
+        if (instance == null) {
+            return Map.of(STATE_WORKFLOW_RESULT, new WorkflowChatResult("流程上下文丢失，请重新发起。", false));
+        }
+        WorkflowChatResult result = executor.execute(instance, message);
+        return Map.of(STATE_WORKFLOW_RESULT, result);
+    }
+
+    private ConversationWorkflowInstanceDocument loadInstanceFromState(OverAllState state) {
+        Optional<ConversationWorkflowInstanceDocument> fromState = state.value(STATE_INSTANCE, ConversationWorkflowInstanceDocument.class);
+        if (fromState.isPresent()) {
+            return fromState.get();
+        }
+        String instanceId = state.value(STATE_INSTANCE_ID, String.class).orElse(null);
+        if (instanceId == null || instanceId.isBlank()) {
+            return null;
+        }
+        return conversationWorkflowRepository.findById(instanceId).orElse(null);
+    }
+
+    private boolean isKnownNode(String node) {
+        return NODE_ORDER_COLLECT_ITEMS.equals(node)
+                || NODE_ORDER_VALIDATE.equals(node)
+                || NODE_ORDER_SUBMIT.equals(node)
+                || NODE_ORDER_PAY_GUIDE.equals(node)
+                || NODE_AFTER_SALE_COLLECT.equals(node)
+                || NODE_AFTER_SALE_RULE.equals(node)
+                || NODE_AFTER_SALE_SUBMIT.equals(node)
+                || NODE_REVIEW_COLLECT.equals(node)
+                || NODE_REVIEW_SUBMIT.equals(node)
+                || NODE_ADDRESS_COLLECT.equals(node)
+                || NODE_ADDRESS_SUBMIT.equals(node);
+    }
+
+    @FunctionalInterface
+    private interface WorkflowNodeExecutor {
+        WorkflowChatResult execute(ConversationWorkflowInstanceDocument instance, String message);
     }
 
     private WorkflowChatResult handleOrderWorkflow(ConversationWorkflowInstanceDocument instance, String message) {
@@ -700,7 +912,6 @@ public class ConversationWorkflowService {
         return null;
     }
 
-    @SuppressWarnings("unchecked")
     private List<String> getContextStringList(ConversationWorkflowInstanceDocument instance, String key) {
         if (instance.getContext() == null) {
             return List.of();
