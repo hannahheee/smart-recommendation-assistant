@@ -73,7 +73,11 @@ public class ProductIngestionService {
                 log.info("开始同步 {} 个商品 (第 {} 页)", documents.size(), pageNo);
                 // 写入向量数据库
                 if (!documents.isEmpty()) {
-                    vectorStore.add(documents);
+                    try {
+                        vectorStore.add(documents);
+                    } catch (Exception ex) {
+                        log.error("vector.store.add_failed, pageNo={}, docs={}", pageNo, documents.size(), ex);
+                    }
                 }
                 log.info("已同步 {} 个商品 (第 {} 页)", documents.size(), pageNo);
 
@@ -100,8 +104,12 @@ public class ProductIngestionService {
         if (chunks.isEmpty()) {
             return;
         }
-        vectorStore.add(chunks);
-        log.info("已同步 {} 个帮助文档切片", chunks.size());
+        try {
+            vectorStore.add(chunks);
+            log.info("已同步 {} 个帮助文档切片", chunks.size());
+        } catch (Exception ex) {
+            log.error("vector.store.add_failed, kind=help_docs, docs={}", chunks.size(), ex);
+        }
     }
 
     private List<Document> toChunkedDocuments(List<ProductDTO> products) {

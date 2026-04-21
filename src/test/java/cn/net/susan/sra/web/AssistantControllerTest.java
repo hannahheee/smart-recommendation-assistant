@@ -1,5 +1,6 @@
 package cn.net.susan.sra.web;
 
+import cn.net.susan.sra.config.IntentRouterProperties;
 import cn.net.susan.sra.domain.ChatSession;
 import cn.net.susan.sra.domain.ChatRecommendedProduct;
 import cn.net.susan.sra.domain.ChatSessionInfo;
@@ -17,6 +18,8 @@ import cn.net.susan.sra.service.RateLimiterService;
 import cn.net.susan.sra.service.ShoppingAssistantService;
 import cn.net.susan.sra.user.UserContextHolder;
 import cn.net.susan.sra.workflow.ConversationWorkflowService;
+import cn.net.susan.sra.workflow.ConversationWorkflowType;
+import cn.net.susan.sra.workflow.WorkflowChatResult;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.math.BigDecimal;
 import java.util.List;
@@ -26,8 +29,12 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 
@@ -44,6 +51,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 
 @WebMvcTest(controllers = AssistantController.class)
+@Import(AssistantControllerTest.RouterTestConfig.class)
 /**
  * Web 控制器：AssistantControllerTest
  */
@@ -70,11 +78,31 @@ class AssistantControllerTest {
     @MockBean
     private ConversationWorkflowService conversationWorkflowService;
 
+    @MockBean
+    private EmbeddingModel embeddingModel;
+
+    @TestConfiguration
+    static class RouterTestConfig {
+        @Bean
+        public IntentRouterProperties intentRouterProperties() {
+            IntentRouterProperties p = new IntentRouterProperties();
+            p.setEnabled(true);
+            p.setLowConfidenceThreshold(0.10);
+            p.setAmbiguousMargin(0.01);
+            p.setMaxMessageChars(200);
+            return p;
+        }
+    }
+
     @BeforeEach
     void setUp() {
         UserContextHolder.set(UserContext.builder().userId(1L).build());
-        Mockito.when(conversationWorkflowService.tryHandle(anyString(), anyLong(), anyString()))
+        Mockito.when(conversationWorkflowService.tryHandleActive(anyString(), anyLong(), anyString()))
                 .thenReturn(Optional.empty());
+        Mockito.when(conversationWorkflowService.tryStart(anyString(), anyLong(), anyString(), Mockito.any(ConversationWorkflowType.class)))
+                .thenReturn(Optional.empty());
+        Mockito.when(embeddingModel.embed(Mockito.anyString()))
+                .thenAnswer(inv -> embedForRouter(String.valueOf(inv.getArgument(0))));
     }
 
     @AfterEach
@@ -142,11 +170,11 @@ class AssistantControllerTest {
         session.setSessionId("sid-123");
         Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
         Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
-        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("推荐 Keychron K2 Pro");
+        Mockito.when(shoppingAssistantService.chat(Mockito.any())).thenReturn("你好，我是你的AI导购助手");
 
         SendMessageRequest request = new SendMessageRequest();
         request.setSessionId("sid-123");
-        request.setMessage("帮我推荐一款键盘");
+        request.setMessage("你好");
 
         mockMvc.perform(post("/api/assistant/chat")
                         .header("X-User-Id", "1")
@@ -154,7 +182,7 @@ class AssistantControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.success").value(true))
-                .andExpect(jsonPath("$.data.answer").value("推荐 Keychron K2 Pro"))
+                .andExpect(jsonPath("$.data.answer").value("你好，我是你的AI导购助手"))
                 .andExpect(jsonPath("$.data.suggestions").isArray());
     }
 
@@ -259,6 +287,73 @@ class AssistantControllerTest {
 
         Mockito.verify(shoppingAssistantService).handleOrderAction(12L, "我确认订单，请下单购物车已选商品");
         Mockito.verify(shoppingAssistantService, never()).chat(Mockito.any());
+    }
+
+    @Test
+    void should_route_to_workflow_when_message_is_after_sale() throws Exception {
+        ChatSession session = new ChatSession();
+        session.setSessionId("sid-123");
+        Mockito.when(chatSessionService.findSession("sid-123")).thenReturn(Optional.of(session));
+        Mockito.when(rateLimiterService.allow(Mockito.anyString())).thenReturn(true);
+        Mockito.when(conversationWorkflowService.tryStart(
+                        Mockito.eq("sid-123"),
+                        Mockito.eq(1L),
+                        Mockito.eq("我要退货退款，订单号：ORDER123"),
+                        Mockito.eq(ConversationWorkflowType.AFTER_SALE)
+                ))
+                .thenReturn(Optional.of(new WorkflowChatResult("已进入售后流程，请补充原因。", false)));
+
+        SendMessageRequest request = new SendMessageRequest();
+        request.setSessionId("sid-123");
+        request.setMessage("我要退货退款，订单号：ORDER123");
+
+        mockMvc.perform(post("/api/assistant/chat")
+                        .header("X-User-Id", "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(request)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true))
+                .andExpect(jsonPath("$.data.answer").value("已进入售后流程，请补充原因。"));
+
+        Mockito.verify(shoppingAssistantService, never()).chat(Mockito.any());
+        Mockito.verify(shoppingAssistantService, never()).handleCartAction(Mockito.anyLong(), Mockito.anyString(), Mockito.anyList());
+        Mockito.verify(shoppingAssistantService, never()).handleOrderAction(Mockito.anyLong(), Mockito.anyString());
+    }
+
+    private static float[] embedForRouter(String text) {
+        String s = text == null ? "" : text.toLowerCase();
+        float[] v = new float[8];
+        if (s.contains("退货") || s.contains("退款") || s.contains("售后")) {
+            v[0] = 1;
+            v[5] = 1;
+            return v;
+        }
+        if (s.contains("评价") || s.contains("评论") || s.contains("打分") || s.contains("评分")) {
+            v[0] = 1;
+            v[6] = 1;
+            return v;
+        }
+        if (s.contains("改地址") || s.contains("修改地址") || s.contains("收货地址")) {
+            v[0] = 1;
+            v[7] = 1;
+            return v;
+        }
+        if (s.contains("下单") || s.contains("结算") || s.contains("提交订单") || s.contains("去支付") || s.contains("支付")) {
+            v[0] = 1;
+            v[4] = 1;
+            return v;
+        }
+        if (s.contains("购物车") || s.contains("加入") || s.contains("添加") || s.contains("移除") || s.contains("删除")
+                || s.contains("查询订单") || s.contains("取消订单") || s.contains("确认收货")) {
+            v[1] = 1;
+            return v;
+        }
+        if (s.contains("推荐") || s.contains("性价比") || s.contains("适合通勤") || s.contains("降噪")) {
+            v[2] = 1;
+            return v;
+        }
+        v[3] = 1;
+        return v;
     }
 
     @Test

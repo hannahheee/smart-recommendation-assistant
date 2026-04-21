@@ -197,12 +197,47 @@ public class ConversationWorkflowService {
         return Optional.of(handleActive(instance, msg));
     }
 
+    public Optional<WorkflowChatResult> tryHandleActive(String sessionId, Long userId, String message) {
+        if (sessionId == null || sessionId.isBlank() || userId == null || userId <= 0) {
+            return Optional.empty();
+        }
+        String msg = message == null ? "" : message.trim();
+        if (msg.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<ConversationWorkflowInstanceDocument> activeOpt = conversationWorkflowRepository
+                .findFirstBySessionIdAndUserIdAndStatusOrderByUpdatedAtDesc(sessionId, userId, ConversationWorkflowStatus.ACTIVE);
+        return activeOpt.map(doc -> handleActive(doc, msg));
+    }
+
+    public Optional<WorkflowChatResult> tryStart(String sessionId, Long userId, String message, ConversationWorkflowType typeHint) {
+        if (sessionId == null || sessionId.isBlank() || userId == null || userId <= 0) {
+            return Optional.empty();
+        }
+        String msg = message == null ? "" : message.trim();
+        if (msg.isEmpty()) {
+            return Optional.empty();
+        }
+        Optional<ConversationWorkflowInstanceDocument> activeOpt = conversationWorkflowRepository
+                .findFirstBySessionIdAndUserIdAndStatusOrderByUpdatedAtDesc(sessionId, userId, ConversationWorkflowStatus.ACTIVE);
+        if (activeOpt.isPresent()) {
+            return Optional.of(handleActive(activeOpt.get(), msg));
+        }
+        ConversationWorkflowType type = typeHint != null ? typeHint : detectStartType(msg);
+        if (type == null) {
+            return Optional.empty();
+        }
+        ConversationWorkflowInstanceDocument instance = createInstance(sessionId, userId, type);
+        conversationWorkflowRepository.save(instance);
+        return Optional.of(handleActive(instance, msg));
+    }
+
     private WorkflowChatResult handleActive(ConversationWorkflowInstanceDocument instance, String message) {
         if (CANCEL_FLOW_TRIGGER.matcher(message).matches()) {
             return cancelWorkflow(instance, message);
         }
         if (instance.getId() == null || instance.getId().isBlank()) {
-            return handleByType(instance, message);
+            return handleByType(instance, message, false);
         }
         ensureGraphInitialized();
         Map<String, Object> input = new HashMap<>();
@@ -214,20 +249,25 @@ public class ConversationWorkflowService {
             if (output.isEmpty()) {
                 return completeWith(instance, "流程执行失败，已为你退出流程。", ConversationWorkflowStatus.FAILED, false);
             }
+            syncInstanceFromState(instance, output.get());
             Object result = output.get().value(STATE_WORKFLOW_RESULT).orElse(null);
             if (result instanceof WorkflowChatResult chatResult) {
                 return chatResult;
             }
-            return handleByType(instance, message);
+            return handleByType(instance, message, false);
         } catch (Exception ex) {
             log.error("workflow.graph.call_failed, instanceId={}", instance.getId(), ex);
-            return handleByType(instance, message);
+            return handleByType(instance, message, true);
         }
     }
 
     private WorkflowChatResult handleByType(ConversationWorkflowInstanceDocument instance, String message) {
+        return handleByType(instance, message, false);
+    }
+
+    private WorkflowChatResult handleByType(ConversationWorkflowInstanceDocument instance, String message, boolean fastForward) {
         if (instance.getType() == ConversationWorkflowType.ORDER_CHECKOUT) {
-            return handleOrderWorkflow(instance, message);
+            return handleOrderWorkflow(instance, message, fastForward);
         }
         if (instance.getType() == ConversationWorkflowType.AFTER_SALE) {
             return handleAfterSaleWorkflow(instance, message);
@@ -245,6 +285,27 @@ public class ConversationWorkflowService {
         if (compiledWorkflowGraph == null) {
             compiledWorkflowGraph = buildWorkflowGraph();
         }
+    }
+
+    private void syncInstanceFromState(ConversationWorkflowInstanceDocument target, OverAllState state) {
+        if (target == null || state == null) {
+            return;
+        }
+        Optional<ConversationWorkflowInstanceDocument> opt = state.value(STATE_INSTANCE, ConversationWorkflowInstanceDocument.class);
+        if (opt.isEmpty()) {
+            return;
+        }
+        ConversationWorkflowInstanceDocument from = opt.get();
+        if (from == null || from == target) {
+            return;
+        }
+        target.setType(from.getType());
+        target.setStatus(from.getStatus());
+        target.setCurrentNode(from.getCurrentNode());
+        target.setRetryCount(from.getRetryCount());
+        target.setUpdatedAt(from.getUpdatedAt());
+        target.setContext(from.getContext());
+        target.setEvents(from.getEvents());
     }
 
     private ConversationWorkflowType detectStartType(String message) {
@@ -293,11 +354,9 @@ public class ConversationWorkflowService {
         if (instance == null || instance.getStatus() != ConversationWorkflowStatus.ACTIVE) {
             return Map.of(STATE_DISPATCH_TARGET, NODE_UNSUPPORTED);
         }
-        String node = instance.getCurrentNode();
-        if (isKnownNode(node)) {
-            return Map.of(STATE_DISPATCH_TARGET, node);
-        }
-        return Map.of(STATE_DISPATCH_TARGET, NODE_UNSUPPORTED);
+        String message = state.value(STATE_MESSAGE, String.class).orElse("");
+        String target = decideDispatchTarget(instance, message);
+        return Map.of(STATE_DISPATCH_TARGET, target);
     }
 
     private String routeFromDispatcher(OverAllState state) {
@@ -393,15 +452,258 @@ public class ConversationWorkflowService {
                 || NODE_ADDRESS_SUBMIT.equals(node);
     }
 
+    private String decideDispatchTarget(ConversationWorkflowInstanceDocument instance, String message) {
+        String current = instance.getCurrentNode();
+        if (!isKnownNode(current)) {
+            ConversationWorkflowType type = instance.getType();
+            if (type != null) {
+                current = initialNode(type);
+                instance.setCurrentNode(current);
+            }
+        }
+
+        Map<String, Object> contextBefore = instance.getContext() != null ? new HashMap<>(instance.getContext()) : Map.of();
+        int eventsBefore = instance.getEvents() != null ? instance.getEvents().size() : 0;
+
+        boolean changed = false;
+        ConversationWorkflowType type = instance.getType();
+        String target = type != null ? decideTargetByType(instance, message) : current;
+        if (target == null || target.isBlank() || !isKnownNode(target)) {
+            target = NODE_UNSUPPORTED;
+        }
+        boolean extracted = (instance.getEvents() != null ? instance.getEvents().size() : 0) != eventsBefore
+                || !(instance.getContext() != null ? instance.getContext() : Map.of()).equals(contextBefore);
+        if (extracted) {
+            changed = true;
+        }
+        if (!target.equals(instance.getCurrentNode())) {
+            recordEvent(instance, NODE_DISPATCH, "reroute", "from=" + instance.getCurrentNode() + ",to=" + target);
+            instance.setCurrentNode(target);
+            changed = true;
+        }
+        if (changed) {
+            instance.setUpdatedAt(Instant.now());
+            conversationWorkflowRepository.save(instance);
+        }
+        return target;
+    }
+
+    private String decideTargetByType(ConversationWorkflowInstanceDocument instance, String message) {
+        return switch (instance.getType()) {
+            case ORDER_CHECKOUT -> decideOrderTarget(instance, message);
+            case AFTER_SALE -> decideAfterSaleTarget(instance, message);
+            case REVIEW -> decideReviewTarget(instance, message);
+            case ADDRESS_CHANGE -> decideAddressTarget(instance, message);
+        };
+    }
+
+    private String decideOrderTarget(ConversationWorkflowInstanceDocument instance, String message) {
+        String current = instance.getCurrentNode();
+        String orderNo = getContextString(instance, CTX_ORDER_NO);
+        String normalized = normalizeMessage(message);
+        if (NODE_ORDER_PAY_GUIDE.equals(current)) {
+            return current;
+        }
+        if (orderNo != null && !orderNo.isBlank() && (normalized.contains("支付") || normalized.contains("去支付"))) {
+            return NODE_ORDER_PAY_GUIDE;
+        }
+
+        List<String> cartItemIds = getContextStringList(instance, CTX_CART_ITEM_IDS);
+        if (cartItemIds.isEmpty()) {
+            Long userId = instance.getUserId();
+            List<String> selected = cartSelectionService.getSelection(userId);
+            if (selected != null && !selected.isEmpty()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_CART_ITEM_IDS, List.copyOf(selected));
+                recordEvent(instance, NODE_DISPATCH, "extract", "cartItemIds=selection,size=" + selected.size());
+                cartItemIds = selected;
+            } else {
+                ShoppingCartBuyDTO cart = safeQueryCart(userId);
+                List<ShoppingCartProductDTO> items = flattenCartItems(cart);
+                List<String> resolved = resolveCartItemIdsFromMessage(message, items);
+                if (resolved != null && !resolved.isEmpty()) {
+                    if (instance.getContext() == null) {
+                        instance.setContext(new HashMap<>());
+                    }
+                    instance.getContext().put(CTX_CART_ITEM_IDS, List.copyOf(resolved));
+                    recordEvent(instance, NODE_DISPATCH, "extract", "cartItemIds=message,size=" + resolved.size());
+                    cartItemIds = resolved;
+                }
+            }
+        }
+
+        if (cartItemIds.isEmpty()) {
+            return NODE_ORDER_COLLECT_ITEMS;
+        }
+        if (NODE_ORDER_COLLECT_ITEMS.equals(current)) {
+            return NODE_ORDER_VALIDATE;
+        }
+        if (NODE_ORDER_VALIDATE.equals(current)) {
+            return current;
+        }
+        if (NODE_ORDER_SUBMIT.equals(current)) {
+            return current;
+        }
+        return NODE_ORDER_VALIDATE;
+    }
+
+    private String decideAfterSaleTarget(ConversationWorkflowInstanceDocument instance, String message) {
+        String orderCode = getContextString(instance, CTX_ORDER_CODE);
+        if (orderCode == null || orderCode.isBlank()) {
+            String extracted = extractOrderCode(message);
+            if (extracted != null && !extracted.isBlank()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_ORDER_CODE, extracted);
+                recordEvent(instance, NODE_DISPATCH, "extract", "orderCode=" + extracted);
+                orderCode = extracted;
+            }
+        }
+
+        String reason = getContextString(instance, CTX_AFTER_SALE_REASON);
+        if (reason == null || reason.isBlank()) {
+            String extractedReason = extractReasonText(message, orderCode);
+            if (extractedReason != null && !extractedReason.isBlank()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_AFTER_SALE_REASON, extractedReason);
+                recordEvent(instance, NODE_DISPATCH, "extract", "afterSaleReason=len=" + extractedReason.length());
+                reason = extractedReason;
+            }
+        }
+
+        if (ONLY_REFUND_PATTERN.matcher(message).matches()) {
+            if (instance.getContext() == null) {
+                instance.setContext(new HashMap<>());
+            }
+            instance.getContext().put(CTX_AFTER_SALE_TYPE, "ONLY_REFUND");
+        }
+
+        if (orderCode == null || orderCode.isBlank() || reason == null || reason.isBlank()) {
+            return NODE_AFTER_SALE_COLLECT;
+        }
+        String current = instance.getCurrentNode();
+        if (NODE_AFTER_SALE_SUBMIT.equals(current) || NODE_AFTER_SALE_RULE.equals(current)) {
+            return current;
+        }
+        return NODE_AFTER_SALE_RULE;
+    }
+
+    private String decideReviewTarget(ConversationWorkflowInstanceDocument instance, String message) {
+        String orderCode = getContextString(instance, CTX_ORDER_CODE);
+        if (orderCode == null || orderCode.isBlank()) {
+            String extracted = extractOrderCode(message);
+            if (extracted != null && !extracted.isBlank()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_ORDER_CODE, extracted);
+                recordEvent(instance, NODE_DISPATCH, "extract", "orderCode=" + extracted);
+                orderCode = extracted;
+            }
+        }
+
+        Integer score = getContextInt(instance, CTX_REVIEW_SCORE);
+        if (score == null) {
+            Integer extractedScore = extractScore(message);
+            if (extractedScore != null) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_REVIEW_SCORE, extractedScore);
+                recordEvent(instance, NODE_DISPATCH, "extract", "reviewScore=" + extractedScore);
+                score = extractedScore;
+            }
+        }
+
+        Boolean anonymous = getContextBoolean(instance, CTX_REVIEW_ANONYMOUS);
+        if (anonymous == null) {
+            Boolean extractedAnonymous = extractAnonymous(message);
+            if (extractedAnonymous != null) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_REVIEW_ANONYMOUS, extractedAnonymous);
+                recordEvent(instance, NODE_DISPATCH, "extract", "reviewAnonymous=" + extractedAnonymous);
+            }
+        }
+
+        String content = getContextString(instance, CTX_REVIEW_CONTENT);
+        if (content == null || content.isBlank()) {
+            String extracted = extractReviewContent(message, orderCode, score);
+            if (extracted != null && !extracted.isBlank()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_REVIEW_CONTENT, extracted);
+                recordEvent(instance, NODE_DISPATCH, "extract", "reviewContent=len=" + extracted.length());
+                content = extracted;
+            }
+        }
+
+        if (orderCode == null || orderCode.isBlank() || score == null || content == null || content.isBlank()) {
+            return NODE_REVIEW_COLLECT;
+        }
+        return NODE_REVIEW_SUBMIT;
+    }
+
+    private String decideAddressTarget(ConversationWorkflowInstanceDocument instance, String message) {
+        String orderCode = getContextString(instance, CTX_ORDER_CODE);
+        if (orderCode == null || orderCode.isBlank()) {
+            String extracted = extractOrderCode(message);
+            if (extracted != null && !extracted.isBlank()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_ORDER_CODE, extracted);
+                recordEvent(instance, NODE_DISPATCH, "extract", "orderCode=" + extracted);
+                orderCode = extracted;
+            }
+        }
+
+        String address = getContextString(instance, CTX_ADDRESS_TEXT);
+        if (address == null || address.isBlank()) {
+            String extracted = extractAddressText(message, orderCode);
+            if (extracted != null && !extracted.isBlank()) {
+                if (instance.getContext() == null) {
+                    instance.setContext(new HashMap<>());
+                }
+                instance.getContext().put(CTX_ADDRESS_TEXT, extracted);
+                recordEvent(instance, NODE_DISPATCH, "extract", "addressText=len=" + extracted.length());
+                address = extracted;
+            }
+        }
+
+        if (orderCode == null || orderCode.isBlank() || address == null || address.isBlank()) {
+            return NODE_ADDRESS_COLLECT;
+        }
+        return NODE_ADDRESS_SUBMIT;
+    }
+
+    private String normalizeMessage(String message) {
+        if (message == null) {
+            return "";
+        }
+        return message.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
+    }
+
     @FunctionalInterface
     private interface WorkflowNodeExecutor {
         WorkflowChatResult execute(ConversationWorkflowInstanceDocument instance, String message);
     }
 
-    private WorkflowChatResult handleOrderWorkflow(ConversationWorkflowInstanceDocument instance, String message) {
+    private WorkflowChatResult handleOrderWorkflow(ConversationWorkflowInstanceDocument instance, String message, boolean fastForward) {
         String node = instance.getCurrentNode();
         if (NODE_ORDER_COLLECT_ITEMS.equals(node)) {
-            return orderCollectItems(instance, message);
+            WorkflowChatResult r = orderCollectItems(instance, message);
+            if (fastForward && NODE_ORDER_VALIDATE.equals(instance.getCurrentNode())) {
+                return orderValidate(instance, message);
+            }
+            return r;
         }
         if (NODE_ORDER_VALIDATE.equals(node)) {
             return orderValidate(instance, message);

@@ -199,6 +199,10 @@ public class CmsDocumentReader {
         metadata.put("brand", safe(product.getBrandName()));
         metadata.put("category", safe(product.getCategoryName()));
         metadata.put("price", product.getPrice() != null ? product.getPrice() : 0);
+        metadata.put("model", safe(product.getModel()));
+        metadata.put("spec", safe(product.getModel()));
+        metadata.put("remainQuantity", product.getRemainQuantity() != null ? product.getRemainQuantity() : 0);
+        metadata.put("saleCount", product.getSaleCount() != null ? product.getSaleCount() : 0);
         metadata.put("coverUrl", safe(product.getCoverUrl()));
         return metadata;
     }

@@ -1,6 +1,7 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.client.api.MallProductClient;
+import cn.net.susan.sra.client.dto.ProductDetailDTO;
 import cn.net.susan.sra.client.dto.ProductDTO;
 import cn.net.susan.sra.client.dto.ResponsePageEntity;
 import cn.net.susan.sra.config.RecommendationProperties;
@@ -17,7 +18,6 @@ import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.core.ParameterizedTypeReference;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
@@ -99,12 +99,11 @@ class RecommendationServiceTest {
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
 
-        ProductRecommendationItem item = new ProductRecommendationItem();
-        item.setProductId("1");
-        item.setTitle("Keyboard 1");
-        item.setPrice(new BigDecimal("100"));
-        
-        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1","title":"Keyboard 1","price":100,"inStock":true}
+                ]
+                """);
 
         // Act
         RecommendationResponse response = recommendationService.recommend(request);
@@ -135,11 +134,11 @@ class RecommendationServiceTest {
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
 
-        ProductRecommendationItem item = new ProductRecommendationItem();
-        item.setProductId("1001"); // LLM returns ID as string matching metadata
-        item.setTitle("Product 1");
-        
-        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"Product 1"}
+                ]
+                """);
 
         // Act
         RecommendationResponse response = recommendationService.recommendDailyPicks();
@@ -169,11 +168,11 @@ class RecommendationServiceTest {
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
 
-        ProductRecommendationItem item = new ProductRecommendationItem();
-        item.setProductId("1001");
-        item.setTitle("Product 1");
-        item.setSpec("");
-        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"Product 1","spec":""}
+                ]
+                """);
 
         RecommendationResponse response = recommendationService.recommendDailyPicks();
 
@@ -194,15 +193,131 @@ class RecommendationServiceTest {
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
 
-        ProductRecommendationItem item = new ProductRecommendationItem();
-        item.setProductId("1001");
-        item.setTitle("");
-        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":""}
+                ]
+                """);
 
         RecommendationResponse response = recommendationService.recommendDailyPicks();
 
         assertEquals(1, response.getItems().size());
         assertEquals("华为笔记本 MateBook 14", response.getItems().get(0).getTitle());
+    }
+
+    @Test
+    void recommendDailyPicks_shouldOverridePriceAndStockFromMall_whenGeneratedFieldsInvalid() {
+        Document doc1 = new Document("id1", "商品名称: 小米笔记本\n描述: test", Map.of(
+                "id", 1001L,
+                "name", "小米笔记本",
+                "brand", "小米"
+        ));
+
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1));
+        when(chatClientBuilder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"小米笔记本 小米","spec":"","price":0,"inStock":false}
+                ]
+                """);
+
+        ProductDTO p = new ProductDTO();
+        p.setId(1001L);
+        p.setName("小米笔记本");
+        p.setBrandName("小米");
+        p.setModel("i5/16G/512G");
+        p.setPrice(new BigDecimal("4999.00"));
+        p.setRemainQuantity(20);
+        p.setSaleCount(248);
+        when(mallProductClient.findByIds(any())).thenReturn(List.of(p));
+
+        RecommendationResponse response = recommendationService.recommendDailyPicks();
+
+        assertEquals(1, response.getItems().size());
+        ProductRecommendationItem item = response.getItems().get(0);
+        assertEquals("1001", item.getProductId());
+        assertEquals("小米笔记本", item.getTitle());
+        assertEquals("", item.getBrand());
+        assertEquals("i5/16G/512G", item.getSpec());
+        assertEquals(new BigDecimal("4999.00"), item.getPrice());
+        assertEquals(20, item.getRemainQuantity());
+        assertTrue(item.isInStock());
+        assertEquals(248, item.getSaleCount());
+    }
+
+    @Test
+    void recommendDailyPicks_shouldOverrideSpecFromMall_whenSpecIsPlaceholder() {
+        Document doc1 = new Document("id1", "商品名称: 小米笔记本\n描述: test", Map.of(
+                "id", 1001L,
+                "name", "小米笔记本",
+                "brand", "小米"
+        ));
+
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1));
+        when(chatClientBuilder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"小米笔记本 小米","spec":"未提供具体配置 但属主流笔记本品类"}
+                ]
+                """);
+
+        ProductDTO p = new ProductDTO();
+        p.setId(1001L);
+        p.setName("小米笔记本");
+        p.setBrandName("小米");
+        p.setModel("R5/16G/512G");
+        when(mallProductClient.findByIds(any())).thenReturn(List.of(p));
+
+        RecommendationResponse response = recommendationService.recommendDailyPicks();
+
+        assertEquals(1, response.getItems().size());
+        assertEquals("R5/16G/512G", response.getItems().get(0).getSpec());
+    }
+
+    @Test
+    void recommendDailyPicks_shouldExtractSpecFromMallDetail_whenModelMissing() {
+        Document doc1 = new Document("id1", "商品名称: 小米笔记本\n描述: test", Map.of(
+                "id", 1001L,
+                "name", "小米笔记本",
+                "brand", "小米"
+        ));
+
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1));
+        when(chatClientBuilder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"小米笔记本 小米","spec":"未提供具体配置 但属主流笔记本品类"}
+                ]
+                """);
+
+        ProductDTO p = new ProductDTO();
+        p.setId(1001L);
+        p.setName("小米笔记本");
+        p.setBrandName("小米");
+        p.setModel(null);
+        when(mallProductClient.findByIds(any())).thenReturn(List.of(p));
+
+        ProductDetailDTO detail = new ProductDetailDTO();
+        detail.setProductId(1001L);
+        detail.setDetail("Intel i5-1240P 16GB 512GB SSD");
+        when(mallProductClient.findDetailById(1001L)).thenReturn(detail);
+
+        RecommendationResponse response = recommendationService.recommendDailyPicks();
+
+        assertEquals(1, response.getItems().size());
+        assertEquals("i5-1240P/16G/512G", response.getItems().get(0).getSpec());
     }
 
     @Test
@@ -217,16 +332,13 @@ class RecommendationServiceTest {
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
 
-        ProductRecommendationItem i1 = new ProductRecommendationItem();
-        i1.setProductId("1001");
-        i1.setTitle("商品1");
-        ProductRecommendationItem i2 = new ProductRecommendationItem();
-        i2.setProductId("1001");
-        i2.setTitle("商品1");
-        ProductRecommendationItem i3 = new ProductRecommendationItem();
-        i3.setProductId("1001");
-        i3.setTitle("商品1");
-        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(i1, i2, i3));
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"商品1"},
+                  {"productId":"1001","title":"商品1"},
+                  {"productId":"1001","title":"商品1"}
+                ]
+                """);
 
         RecommendationResponse response = recommendationService.recommendDailyPicks();
 
@@ -250,10 +362,11 @@ class RecommendationServiceTest {
         when(requestSpec.user(anyString())).thenReturn(requestSpec);
         when(requestSpec.call()).thenReturn(responseSpec);
 
-        ProductRecommendationItem item = new ProductRecommendationItem();
-        item.setProductId("1");
-        item.setTitle("Keyboard 1");
-        when(responseSpec.entity(any(ParameterizedTypeReference.class))).thenReturn(List.of(item));
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1","title":"Keyboard 1"}
+                ]
+                """);
 
         // Act
         RecommendationResponse response = recommendationService.recommendPersonalized(userId);
@@ -401,5 +514,33 @@ class RecommendationServiceTest {
         assertEquals(1, response.getItems().size());
         assertEquals("2002", response.getItems().get(0).getProductId());
         verify(valueOperations).set(anyString(), any());
+    }
+
+    @Test
+    void shouldFallbackToDocuments_whenModelReturnsInvalidJson() {
+        RecommendationRequest request = new RecommendationRequest();
+        request.setScene("Office");
+        request.setQuery("Keyboard");
+
+        Document doc1 = new Document("id1", "Product 1 Text", Map.of("id", 1001L, "name", "商品1"));
+        Document doc2 = new Document("id2", "Product 2 Text", Map.of("id", 1002L, "name", "商品2"));
+        Document doc3 = new Document("id3", "Product 3 Text", Map.of("id", 1003L, "name", "商品3"));
+        when(vectorStore.similaritySearch(any(SearchRequest.class))).thenReturn(List.of(doc1, doc2, doc3));
+
+        when(chatClientBuilder.build()).thenReturn(chatClient);
+        when(chatClient.prompt()).thenReturn(requestSpec);
+        when(requestSpec.user(anyString())).thenReturn(requestSpec);
+        when(requestSpec.call()).thenReturn(responseSpec);
+        when(responseSpec.content()).thenReturn("""
+                [
+                  {"productId":"1001","title":"商品1" "reason":"bad json"}
+                ]
+                """);
+
+        RecommendationResponse response = recommendationService.recommend(request);
+
+        assertEquals(3, response.getItems().size());
+        List<String> ids = response.getItems().stream().map(ProductRecommendationItem::getProductId).toList();
+        assertTrue(ids.containsAll(List.of("1001", "1002", "1003")));
     }
 }
