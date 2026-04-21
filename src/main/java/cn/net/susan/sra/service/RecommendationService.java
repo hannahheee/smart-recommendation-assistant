@@ -1,6 +1,7 @@
 package cn.net.susan.sra.service;
 
 import cn.net.susan.sra.client.api.MallProductClient;
+import cn.net.susan.sra.client.dto.ProductDetailDTO;
 import cn.net.susan.sra.client.dto.ProductDTO;
 import cn.net.susan.sra.client.dto.ProductSearchConditionDTO;
 import cn.net.susan.sra.client.dto.ResponsePageEntity;
@@ -8,19 +9,24 @@ import cn.net.susan.sra.config.RecommendationProperties;
 import cn.net.susan.sra.domain.ProductRecommendationItem;
 import cn.net.susan.sra.domain.RecommendationRequest;
 import cn.net.susan.sra.domain.RecommendationResponse;
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.document.Document;
 import org.springframework.ai.vectorstore.SearchRequest;
 import org.springframework.ai.vectorstore.VectorStore;
-import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -43,8 +49,15 @@ public class RecommendationService {
     private static final String DAILY_PICKS_CACHE_KEY = "rec:daily_picks";
     private static final String PERSONALIZED_CACHE_PREFIX = "rec:personalized:";
     private static final Pattern MODEL_LINE_PATTERN = Pattern.compile("(?m)^型号:\\s*(.+?)\\s*$");
+    private static final Pattern HTML_TAG_PATTERN = Pattern.compile("(?is)<[^>]+>");
+    private static final Pattern CPU_PATTERN = Pattern.compile("(?i)\\b(i[3579]\\s*[- ]?\\d{3,5}[a-z]{0,2})\\b|\\b(r[3579]\\s*\\d{3,4}[a-z]{0,2})\\b");
+    private static final Pattern RAM_PATTERN = Pattern.compile("(?i)(\\d{1,2})\\s*g\\s*(?:b)?\\s*(?:ram|内存)?");
+    private static final Pattern SSD_GB_PATTERN = Pattern.compile("(?i)(\\d{3,4})\\s*g\\s*(?:b)?\\s*(?:ssd|固态|硬盘)");
+    private static final Pattern SSD_TB_PATTERN = Pattern.compile("(?i)(\\d)\\s*t\\s*(?:b)?\\s*(?:ssd|固态|硬盘)?");
     private static final int DEFAULT_RECOMMENDATION_SIZE = 3;
     private static final int FALLBACK_PRODUCT_PAGE_SIZE = 30;
+    private static final ObjectMapper RECOMMENDATION_OBJECT_MAPPER = new ObjectMapper()
+            .configure(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES, false);
 
     /**
      * 获取每日精选（优先读缓存）
@@ -178,7 +191,7 @@ public class RecommendationService {
             return new RecommendationResponse(new ArrayList<>());
         }
 
-        return generateRecommendation(query, scene, similarDocuments);
+        return generateRecommendation(query, scene, similarDocuments, null);
     }
 
     /**
@@ -205,7 +218,7 @@ public class RecommendationService {
             return fallbackFromMallProducts(scene, userId);
         }
 
-        return generateRecommendation(query, scene, similarDocuments);
+        return generateRecommendation(query, scene, similarDocuments, userId);
     }
 
     /**
@@ -290,6 +303,7 @@ public class RecommendationService {
         }
 
         List<ProductRecommendationItem> result = new ArrayList<>(unique.values());
+        enrichFromMallProducts(result, scene);
         if (result.size() >= DEFAULT_RECOMMENDATION_SIZE) {
             return result.subList(0, DEFAULT_RECOMMENDATION_SIZE);
         }
@@ -313,6 +327,7 @@ public class RecommendationService {
                 result.add(sanitized);
             }
         }
+        enrichFromMallProducts(result, scene);
         return result;
     }
 
@@ -356,11 +371,287 @@ public class RecommendationService {
         if (item.getSpec() != null) {
             item.setSpec(item.getSpec().trim());
         }
+        if (isPlaceholderSpec(item.getSpec())) {
+            item.setSpec("");
+        }
         if (item.getBrand() != null) {
             item.setBrand(item.getBrand().trim());
         }
         item.setCoverUrl(sanitizeUrl(item.getCoverUrl()));
+        normalizeTitleAndBrand(item);
         return item;
+    }
+
+    private void enrichFromMallProducts(List<ProductRecommendationItem> items, String scene) {
+        if (items == null || items.isEmpty()) {
+            return;
+        }
+        List<Long> ids = items.stream()
+                .map(ProductRecommendationItem::getProductId)
+                .map(this::parseProductId)
+                .filter(v -> v != null && v > 0)
+                .distinct()
+                .toList();
+        if (ids.isEmpty()) {
+            return;
+        }
+        try {
+            List<ProductDTO> products = mallProductClient.findByIds(ids);
+            if (products == null || products.isEmpty()) {
+                return;
+            }
+            Map<String, ProductDTO> byId = new HashMap<>();
+            for (ProductDTO p : products) {
+                if (p == null || p.getId() == null) {
+                    continue;
+                }
+                byId.put(String.valueOf(p.getId()), p);
+            }
+            for (ProductRecommendationItem item : items) {
+                if (item == null) {
+                    continue;
+                }
+                ProductDTO p = byId.get(item.getProductId());
+                if (p == null) {
+                    continue;
+                }
+                ProductRecommendationItem authoritative = toRecommendationItem(p, scene);
+                if (authoritative.getSpec() == null || authoritative.getSpec().isBlank() || isPlaceholderSpec(authoritative.getSpec())) {
+                    String extracted = extractSpecFromDetail(p.getId());
+                    if (extracted != null && !extracted.isBlank()) {
+                        authoritative.setSpec(extracted);
+                    }
+                }
+                mergeAuthoritative(item, authoritative);
+                normalizeTitleAndBrand(item);
+            }
+        } catch (Exception e) {
+            log.warn("rec.mall.enrich.failed, scene={}, productCount={}", scene, ids.size(), e);
+        }
+    }
+
+    private Long parseProductId(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String s = raw.trim();
+        if (!s.matches("\\d+")) {
+            return null;
+        }
+        try {
+            return Long.parseLong(s);
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private void mergeAuthoritative(ProductRecommendationItem target, ProductRecommendationItem source) {
+        if (target == null || source == null) {
+            return;
+        }
+        if (shouldReplaceTitle(target, source)) {
+            target.setTitle(source.getTitle());
+        }
+        if ((target.getBrand() == null || target.getBrand().isBlank()) && source.getBrand() != null && !source.getBrand().isBlank()) {
+            target.setBrand(source.getBrand());
+        }
+        if (shouldReplaceSpec(target, source)) {
+            target.setSpec(source.getSpec());
+        }
+        if ((target.getCoverUrl() == null || target.getCoverUrl().isBlank()) && source.getCoverUrl() != null && !source.getCoverUrl().isBlank()) {
+            target.setCoverUrl(source.getCoverUrl());
+        }
+        if (isEmptyPrice(target.getPrice()) && !isEmptyPrice(source.getPrice())) {
+            target.setPrice(source.getPrice());
+        }
+        if (target.getRemainQuantity() == null && source.getRemainQuantity() != null) {
+            target.setRemainQuantity(source.getRemainQuantity());
+        }
+        if (source.getSaleCount() != null && source.getSaleCount() > 0) {
+            target.setSaleCount(source.getSaleCount());
+        }
+        if (!target.isInStock() && source.isInStock()) {
+            target.setInStock(true);
+        }
+    }
+
+    private boolean shouldReplaceSpec(ProductRecommendationItem target, ProductRecommendationItem source) {
+        String current = target != null ? target.getSpec() : null;
+        String authoritative = source != null ? source.getSpec() : null;
+        if (authoritative == null || authoritative.isBlank() || isPlaceholderSpec(authoritative)) {
+            return false;
+        }
+        return current == null || current.isBlank() || isPlaceholderSpec(current);
+    }
+
+    private boolean isPlaceholderSpec(String spec) {
+        if (spec == null) {
+            return true;
+        }
+        String s = spec.trim();
+        if (s.isEmpty()) {
+            return true;
+        }
+        String k = normalizeKey(s);
+        return k.contains(normalizeKey("未提供具体配置"))
+                || k.contains(normalizeKey("暂无"))
+                || k.contains(normalizeKey("但属主流笔记本品类"))
+                || k.contains(normalizeKey("未知配置"));
+    }
+
+    private String extractSpecFromDetail(Long productId) {
+        if (productId == null || productId <= 0) {
+            return "";
+        }
+        try {
+            ProductDetailDTO detail = mallProductClient.findDetailById(productId);
+            String text = detail != null ? detail.getDetail() : null;
+            if (text == null || text.isBlank()) {
+                return "";
+            }
+            String cleaned = HTML_TAG_PATTERN.matcher(text).replaceAll(" ").replaceAll("\\s+", " ").trim();
+            if (cleaned.isBlank()) {
+                return "";
+            }
+            String cpu = extractCpu(cleaned);
+            String ram = extractRam(cleaned);
+            String storage = extractStorage(cleaned);
+            if (cpu.isBlank() && ram.isBlank() && storage.isBlank()) {
+                return "";
+            }
+            StringBuilder sb = new StringBuilder();
+            if (!cpu.isBlank()) {
+                sb.append(cpu);
+            }
+            if (!ram.isBlank()) {
+                if (!sb.isEmpty()) sb.append("/");
+                sb.append(ram);
+            }
+            if (!storage.isBlank()) {
+                if (!sb.isEmpty()) sb.append("/");
+                sb.append(storage);
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            log.warn("rec.mall.detail.spec.extract.failed, productId={}", productId, e);
+            return "";
+        }
+    }
+
+    private String extractCpu(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = CPU_PATTERN.matcher(text);
+        if (!m.find()) {
+            return "";
+        }
+        String g1 = m.group(1);
+        String g2 = m.group(2);
+        String cpu = g1 != null ? g1 : g2;
+        cpu = cpu != null ? cpu.replaceAll("\\s+", "") : "";
+        return cpu == null ? "" : cpu.trim();
+    }
+
+    private String extractRam(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher m = RAM_PATTERN.matcher(text);
+        while (m.find()) {
+            Integer gb = parsePositiveInt(m.group(1));
+            if (gb != null && gb >= 4 && gb <= 64) {
+                return gb + "G";
+            }
+        }
+        return "";
+    }
+
+    private String extractStorage(String text) {
+        if (text == null || text.isBlank()) {
+            return "";
+        }
+        Matcher t = SSD_TB_PATTERN.matcher(text);
+        if (t.find()) {
+            Integer tb = parsePositiveInt(t.group(1));
+            if (tb != null && tb >= 1 && tb <= 4) {
+                return tb + "T";
+            }
+        }
+        Matcher g = SSD_GB_PATTERN.matcher(text);
+        while (g.find()) {
+            Integer gb = parsePositiveInt(g.group(1));
+            if (gb != null && gb >= 128 && gb <= 2048) {
+                return gb + "G";
+            }
+        }
+        return "";
+    }
+
+    private Integer parsePositiveInt(String s) {
+        if (s == null) {
+            return null;
+        }
+        String v = s.trim();
+        if (!v.matches("\\d+")) {
+            return null;
+        }
+        try {
+            int n = Integer.parseInt(v);
+            return n > 0 ? n : null;
+        } catch (NumberFormatException e) {
+            return null;
+        }
+    }
+
+    private boolean shouldReplaceTitle(ProductRecommendationItem target, ProductRecommendationItem source) {
+        String title = target != null && target.getTitle() != null ? target.getTitle().trim() : "";
+        String brand = target != null && target.getBrand() != null ? target.getBrand().trim() : "";
+        if (brand.isEmpty()) {
+            brand = source != null && source.getBrand() != null ? source.getBrand().trim() : "";
+        }
+        String authoritativeTitle = source != null && source.getTitle() != null ? source.getTitle().trim() : "";
+        if (authoritativeTitle.isEmpty()) {
+            return false;
+        }
+        if (title.isEmpty()) {
+            return true;
+        }
+        if (!brand.isEmpty()) {
+            String normalizedTitle = normalizeKey(title);
+            String normalizedBrand = normalizeKey(brand);
+            if (!normalizedBrand.isEmpty() && normalizedTitle.endsWith(normalizedBrand) && !normalizeKey(authoritativeTitle).endsWith(normalizedBrand)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isEmptyPrice(BigDecimal price) {
+        return price == null || price.compareTo(BigDecimal.ZERO) <= 0;
+    }
+
+    private void normalizeTitleAndBrand(ProductRecommendationItem item) {
+        if (item == null) {
+            return;
+        }
+        String title = item.getTitle() != null ? item.getTitle().trim() : "";
+        String brand = item.getBrand() != null ? item.getBrand().trim() : "";
+        if (title.isEmpty() || brand.isEmpty()) {
+            return;
+        }
+        String t = normalizeKey(title);
+        String b = normalizeKey(brand);
+        if (!b.isEmpty() && t.contains(b)) {
+            item.setBrand("");
+        }
+    }
+
+    private String normalizeKey(String s) {
+        if (s == null) {
+            return "";
+        }
+        return s.replaceAll("\\s+", "").toLowerCase(Locale.ROOT);
     }
 
     private void mergeItem(ProductRecommendationItem target, ProductRecommendationItem source) {
@@ -543,7 +834,7 @@ public class RecommendationService {
         return sb.toString();
     }
 
-    private RecommendationResponse generateRecommendation(String query, String scene, List<Document> documents) {
+    private RecommendationResponse generateRecommendation(String query, String scene, List<Document> documents, Long userId) {
         // 构建LLM上下文
         String context = documents.stream()
                 .map(doc -> {
@@ -585,12 +876,14 @@ public class RecommendationService {
                 """, query, scene, context);
 
         ChatClient chatClient = chatClientBuilder.build();
-        
-        // 调用LLM并解析为对象列表
-        List<ProductRecommendationItem> items = chatClient.prompt()
-                .user(prompt)
-                .call()
-                .entity(new ParameterizedTypeReference<List<ProductRecommendationItem>>() {});
+
+        List<ProductRecommendationItem> items = null;
+        try {
+            String raw = chatClient.prompt().user(prompt).call().content();
+            items = parseRecommendationItems(raw);
+        } catch (Exception e) {
+            log.warn("recommendation.generate.parse_failed, scene={}, queryLen={}", scene, query != null ? query.length() : 0, e);
+        }
 
         // 填充额外元数据 (封面图、销量等)
         if (items != null) {
@@ -720,8 +1013,95 @@ public class RecommendationService {
                 }
             }
         }
-        List<ProductRecommendationItem> normalized = normalizeGeneratedItems(items, documents, scene, null);
+        List<ProductRecommendationItem> normalized = normalizeGeneratedItems(items, documents, scene, userId);
         return new RecommendationResponse(normalized);
+    }
+
+    private List<ProductRecommendationItem> parseRecommendationItems(String raw) {
+        String json = extractJsonArray(raw);
+        if (json == null || json.isBlank()) {
+            return List.of();
+        }
+        try {
+            return RECOMMENDATION_OBJECT_MAPPER.readValue(json, new TypeReference<List<ProductRecommendationItem>>() {
+            });
+        } catch (Exception e) {
+            return List.of();
+        }
+    }
+
+    private String extractJsonArray(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String s = stripCodeFence(raw).trim();
+        int start = s.indexOf('[');
+        if (start < 0) {
+            return null;
+        }
+        int end = findMatchingBracketEnd(s, start);
+        if (end < 0) {
+            return null;
+        }
+        return s.substring(start, end + 1).trim();
+    }
+
+    private String stripCodeFence(String raw) {
+        String s = raw;
+        int fenceStart = s.indexOf("```");
+        if (fenceStart < 0) {
+            return s;
+        }
+        int fenceEnd = s.indexOf("```", fenceStart + 3);
+        if (fenceEnd < 0) {
+            return s;
+        }
+        String inside = s.substring(fenceStart + 3, fenceEnd);
+        int firstNewline = inside.indexOf('\n');
+        if (firstNewline >= 0) {
+            String header = inside.substring(0, firstNewline).trim().toLowerCase();
+            if (header.equals("json") || header.equals("jsonc") || header.equals("javascript")) {
+                return inside.substring(firstNewline + 1);
+            }
+        }
+        return inside;
+    }
+
+    private int findMatchingBracketEnd(String s, int startIndex) {
+        int depth = 0;
+        boolean inString = false;
+        boolean escape = false;
+        for (int i = startIndex; i < s.length(); i++) {
+            char c = s.charAt(i);
+            if (escape) {
+                escape = false;
+                continue;
+            }
+            if (c == '\\') {
+                if (inString) {
+                    escape = true;
+                }
+                continue;
+            }
+            if (c == '"') {
+                inString = !inString;
+                continue;
+            }
+            if (inString) {
+                continue;
+            }
+            if (c == '[') {
+                depth++;
+                continue;
+            }
+            if (c == ']') {
+                depth--;
+                if (depth == 0) {
+                    return i;
+                }
+            }
+        }
+        return -1;
     }
 
     private List<ProductRecommendationItem> normalizeGeneratedItems(List<ProductRecommendationItem> rawItems, List<Document> documents, String scene, Long userId) {
@@ -794,6 +1174,7 @@ public class RecommendationService {
             }
         }
 
+        enrichFromMallProducts(result, scene);
         return result.size() <= DEFAULT_RECOMMENDATION_SIZE ? result : result.subList(0, DEFAULT_RECOMMENDATION_SIZE);
     }
 

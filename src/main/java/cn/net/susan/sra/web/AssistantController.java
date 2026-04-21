@@ -1,5 +1,6 @@
 package cn.net.susan.sra.web;
 
+import cn.net.susan.sra.config.IntentRouterProperties;
 import cn.net.susan.sra.domain.ChatSession;
 import cn.net.susan.sra.domain.ChatSessionDeleteResponse;
 import cn.net.susan.sra.domain.ChatSessionInfo;
@@ -20,6 +21,7 @@ import cn.net.susan.sra.user.UserContextHolder;
 import jakarta.validation.Valid;
 import java.util.List;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -57,7 +59,9 @@ public class AssistantController {
                                RateLimiterService rateLimiterService,
                                CartService cartService,
                                MemoryService memoryService,
-                               ConversationWorkflowService conversationWorkflowService) {
+                               ConversationWorkflowService conversationWorkflowService,
+                               EmbeddingModel embeddingModel,
+                               IntentRouterProperties intentRouterProperties) {
         this.recommendationService = recommendationService;
         this.chatSessionService = chatSessionService;
         this.assistantOrchestratorService = new AssistantOrchestratorService(
@@ -67,7 +71,9 @@ public class AssistantController {
                 rateLimiterService,
                 cartService,
                 memoryService,
-                conversationWorkflowService
+                conversationWorkflowService,
+                embeddingModel,
+                intentRouterProperties
         );
     }
 

@@ -68,7 +68,14 @@ public class RagService {
      */
     public boolean isQualityIssueSupport7DaysReturn(String userMessage) {
         String query = buildRagQuery(userMessage, "电子产品 退换货政策 质量问题 7天");
-        List<Document> policyDocs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
+        List<Document> policyDocs;
+        try {
+            policyDocs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
+        } catch (Exception ex) {
+            log.warn("rag.vector.search_failed, topK={}, queryLen={}, queryPreview={}",
+                    3, query.length(), preview(query, DEBUG_QUERY_PREVIEW_LEN), ex);
+            return false;
+        }
         for (Document d : policyDocs) {
             String text = d != null && d.getText() != null ? d.getText() : "";
             if (text.contains("质量问题") && (text.contains("7天") || text.contains("七天"))) {
@@ -86,7 +93,14 @@ public class RagService {
      */
     public String generateReviewDraft(String userMessage) {
         String query = buildRagQuery(userMessage, "商品特性 材质 评价要点");
-        List<Document> docs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
+        List<Document> docs;
+        try {
+            docs = vectorStore.similaritySearch(SearchRequest.builder().query(query).topK(3).build());
+        } catch (Exception ex) {
+            log.warn("rag.vector.search_failed, topK={}, queryLen={}, queryPreview={}",
+                    3, query.length(), preview(query, DEBUG_QUERY_PREVIEW_LEN), ex);
+            docs = List.of();
+        }
         return buildReviewDraft(userMessage, docs);
     }
 
@@ -139,7 +153,18 @@ public class RagService {
      */
     public String buildPromptContext(String userMessage, ChatSession session, String scene) {
         SearchRequest request = buildChatSearchRequest(userMessage, session, scene);
-        List<Document> docs = vectorStore.similaritySearch(request);
+        List<Document> docs;
+        try {
+            docs = vectorStore.similaritySearch(request);
+        } catch (Exception ex) {
+            String q = request != null ? request.getQuery() : "";
+            log.warn("rag.vector.search_failed, topK={}, queryLen={}, queryPreview={}",
+                    request != null ? request.getTopK() : null,
+                    q != null ? q.length() : null,
+                    preview(q, DEBUG_QUERY_PREVIEW_LEN),
+                    ex);
+            docs = List.of();
+        }
         if (docs == null || docs.isEmpty()) {
             if (isRagDebugEnabled()) {
                 log.info("rag.search.empty scene={}, topK={}", scene != null ? scene.trim() : "chat", request != null ? request.getTopK() : null);
@@ -205,7 +230,12 @@ public class RagService {
                 if (q == null || q.isBlank()) {
                     continue;
                 }
-                all.addAll(vectorStore.similaritySearch(SearchRequest.builder().query(q).topK(topK).build()));
+                try {
+                    all.addAll(vectorStore.similaritySearch(SearchRequest.builder().query(q).topK(topK).build()));
+                } catch (Exception ex) {
+                    log.warn("rag.vector.search_failed, topK={}, queryLen={}, queryPreview={}",
+                            topK, q.length(), preview(q, DEBUG_QUERY_PREVIEW_LEN), ex);
+                }
             }
         }
 
